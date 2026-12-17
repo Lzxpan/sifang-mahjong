@@ -1197,3 +1197,29 @@ em {
   fill: #fed471;
   stroke: #ffe6a5;
 }
+.lineup {
+  display: flex;
+  justify-content: space-evenly;
+}
+.lineup button {
+  width: 29%;
+  flex-direction: column;
+  gap: 0.12em;
+  font-size: 1.22cqw;
+  color: var(--gold);
+}
+.lineup span {
+  max-width: 100%;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+  overflow: hidden;
+}
+.lineup img {
+  width: 5.35cqw;
+  aspect-ratio: 1;
+  border-radius: 50%;
+  border: 0.15cqw solid #ffdb86;
+}
+.faces button:disabled {
+  opacity: 0.42;
+}

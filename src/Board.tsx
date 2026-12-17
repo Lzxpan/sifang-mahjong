@@ -328,7 +328,9 @@ export default function Board({
               <>
                 <div className="winning">
                   {[
-                    ...g.players[r.win].sets.flatMap((m) => m.tiles),
+                    ...(r.lines.七搶一 || r.lines.八仙過海
+                      ? []
+                      : g.players[r.win].sets.flatMap((m) => m.tiles)),
                     ...r.hand,
                   ].map((t, i) => (
                     <Tile key={i} t={t} />

@@ -23,7 +23,11 @@ with sync_playwright() as pw:
         assert p.locator('.collection h3').inner_text()
     tap(p,'選用角色')
     tap(p,'電腦對戰')
+    tap(p,'更換下家')
+    press(p.locator('.faces button').nth(7))
+    tap(p,'選用角色')
     p.get_by_text('高級').click()
+    assert p.locator('.pos1 .badge b').inner_text()=='沙賈汗'
     assert p.locator('.hand button').count()==17
     for d in range(10):
         tap(p,'設定');tap(p,'更換牌桌')
@@ -32,7 +36,7 @@ with sync_playwright() as pw:
         tap(p,'麻將牌組')
         for s in range(10):
             press(p.locator('.desks button').nth(s))
-            p.wait_for_function("([d,s])=>JSON.parse(localStorage.prefs).desk===d&&JSON.parse(localStorage.prefs).skin===s",arg=[d,s])
+            p.wait_for_function("([d,s])=>JSON.parse(localStorage.getItem('sifang-prefs')).desk===d&&JSON.parse(localStorage.getItem('sifang-prefs')).skin===s",arg=[d,s])
             assert p.evaluate("""()=>{const a=[...document.querySelectorAll('.hand button')].map(n=>n.getBoundingClientRect());return a.length===17&&a.every((r,i)=>r.bottom<=innerHeight&&r.right<=innerWidth&&r.width>24&&(!i||r.left>=a[i-1].right-.1))}""")
         tap(p,'關閉')
     print('30 portraits and 100 desk/skin combinations, 844x390 hand fit',flush=True)

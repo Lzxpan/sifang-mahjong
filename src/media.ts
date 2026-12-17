@@ -104,6 +104,7 @@ export const themes = [
 ];
 export const defaults = {
   char: 9,
+  opponents: [0, 15, 12],
   desk: 3,
   skin: 3,
   track: 3,

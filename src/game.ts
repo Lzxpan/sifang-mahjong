@@ -151,7 +151,11 @@ function settle(g: Game, win: number, from: number, special?: Lines) {
     lines: Lines = {};
   if (win >= 0) {
     const p = g.players[win];
-    hand = self ? p.hand.slice() : [...p.hand, g.tile];
+    hand = special
+      ? p.flowers.slice()
+      : self
+        ? p.hand.slice()
+        : [...p.hand, g.tile];
     lines =
       special ??
       score(p, {

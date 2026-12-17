@@ -33,23 +33,17 @@ export function usePlay() {
     send({ op: "leave" });
     ws.current?.close(1000);
     ws.current = null;
-    sessionStorage.removeItem("seat");
+    try {
+      sessionStorage.removeItem("sifang-seat");
+    } catch {}
     cpu.current = null;
     setGame(undefined);
     setRoom(undefined);
     setConnecting("");
   }
-  function local(char: number, level: number) {
+  function local(chars: number[], level: number) {
     leave();
     depth.current = level;
-    const others = [
-      0,
-      15,
-      12,
-      9,
-      ...Array.from({ length: 30 }, (_, i) => i),
-    ].filter((x) => x !== char);
-    const chars = [char, ...others.slice(0, 3)];
     cpu.current = start(chars);
     setGame(view(cpu.current, 0));
   }
@@ -145,7 +139,12 @@ export function usePlay() {
         setConnecting("");
         setRoom(packet.state);
         setGame(packet.state.game);
-        sessionStorage.setItem("seat", JSON.stringify({ code, key, char }));
+        try {
+          sessionStorage.setItem(
+            "sifang-seat",
+            JSON.stringify({ code, key, char }),
+          );
+        } catch {}
       }
     };
     socket.onclose = (e) => {
@@ -171,7 +170,10 @@ export function usePlay() {
     };
   }
   useEffect(() => {
-    const saved = sessionStorage.getItem("seat");
+    let saved;
+    try {
+      saved = sessionStorage.getItem("sifang-seat");
+    } catch {}
     if (saved) {
       const { code, char, key } = JSON.parse(saved);
       void online("resume/" + code, char, key);

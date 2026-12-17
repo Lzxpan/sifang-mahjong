@@ -15,10 +15,12 @@ concurrency:
 
 jobs:
   build:
+    outputs:
+      pages: ${{ steps.site.outputs.pages }}
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-node@v4
+      - uses: actions/checkout@v5
+      - uses: actions/setup-node@v5
         with:
           node-version: 24
           cache: npm
@@ -28,6 +30,11 @@ jobs:
       - run: npm run build
         env:
           BASE_PATH: /sifang-mahjong/
+      - run: npm run offline
+      - uses: actions/upload-artifact@v4
+        with:
+          name: Sifang-Mahjong-offline
+          path: offline/Sifang-Mahjong.html
       - name: Publish multiplayer server
         env:
           CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
@@ -46,15 +53,24 @@ jobs:
       - uses: actions/upload-pages-artifact@v3
         with:
           path: dist
+      - name: Check GitHub Pages availability
+        id: site
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          enabled=$(gh api "repos/$GITHUB_REPOSITORY" --jq '.has_pages')
+          echo "pages=$enabled" >> "$GITHUB_OUTPUT"
+          if [[ "$enabled" != true ]]; then
+            echo "::warning::Pages is off. Set Settings > Pages > Source to GitHub Actions, then run this workflow again. The offline game is in the build artifacts."
+          fi
   publish:
     needs: build
+    if: needs.build.outputs.pages == 'true'
     runs-on: ubuntu-latest
     environment:
       name: github-pages
       url: ${{ steps.deployment.outputs.page_url }}
     steps:
       - uses: actions/configure-pages@v5
-        with:
-          enablement: true
       - uses: actions/deploy-pages@v4
         id: deployment

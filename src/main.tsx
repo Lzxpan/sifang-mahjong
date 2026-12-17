@@ -60,12 +60,14 @@ function read<T>(key: string, fallback: T): T {
 function App() {
   const [page, open] = useState<Page>(initialCode ? "好友開桌" : "");
   const [code, setCode] = useState(initialCode);
-  const [p, setPrefs] = useState(() => read("prefs", defaults));
+  const [p, setPrefs] = useState(() => read("sifang-prefs", defaults));
   const [caption, subtitle] = useState(""),
     [tip, notify] = useState("");
   const [stats, save] = useState(() =>
-    read("results", { played: 0, won: 0, self: 0, high: 0 }),
+    read("sifang-results", { played: 0, won: 0, self: 0, high: 0 }),
   );
+  const [opponent, editSeat] = useState(-1);
+  const lineup = [p.char, ...p.opponents];
   const [part, setPart] = useState(0);
   const [preview, choose] = useState(p.char);
   const {
@@ -86,11 +88,15 @@ function App() {
   const patch = (values: Partial<Prefs>) =>
     setPrefs((old) => ({ ...old, ...values }));
   useEffect(() => {
-    localStorage.setItem("prefs", JSON.stringify(p));
+    try {
+      localStorage.setItem("sifang-prefs", JSON.stringify(p));
+    } catch {}
     updateAudio(p);
   }, [p]);
   useEffect(() => {
-    localStorage.setItem("results", JSON.stringify(stats));
+    try {
+      localStorage.setItem("sifang-results", JSON.stringify(stats));
+    } catch {}
   }, [stats]);
   useEffect(() => {
     if (!tip) return;
@@ -102,13 +108,17 @@ function App() {
     const t = setTimeout(() => subtitle(""), 2200);
     return () => clearTimeout(t);
   }, [caption]);
-  const back = () =>
-    open(page === "遊戲規則" || page === "個人戰績" ? "設定" : "");
+  const back = () => {
+    if (opponent >= 0) {
+      editSeat(-1);
+      open("電腦對戰");
+    } else open(page === "遊戲規則" || page === "個人戰績" ? "設定" : "");
+  };
   const exit = () => {
     leave();
     open("");
     subtitle("");
-    history.replaceState({}, "", location.pathname);
+    if (location.search) history.replaceState({}, "", location.pathname);
   };
   useEffect(() => {
     function key(e: KeyboardEvent) {
@@ -125,6 +135,7 @@ function App() {
       played.current = "";
       return;
     }
+    if (page === "好友開桌") open("");
     const sig = g.round + "-" + g.streak + "-" + g.version;
     if (sig === played.current) return;
     played.current = sig;
@@ -141,6 +152,13 @@ function App() {
         draw ? p.char : g.players[r.win].char,
         draw ? 3 : r.from === r.win ? 2 : 1,
       );
+      if (room) {
+        const resultId = room.code + "-" + sig;
+        try {
+          if (sessionStorage.getItem("sifang-result-id") === resultId) return;
+          sessionStorage.setItem("sifang-result-id", resultId);
+        } catch {}
+      }
       save((s) => ({
         ...s,
         played: s.played + 1,
@@ -178,6 +196,22 @@ function App() {
         return (
           <>
             <p>台灣 16 張・東風一圈・30 底 10 台</p>
+            <div className="lineup">
+              {p.opponents.map((c, i) => (
+                <button
+                  key={i}
+                  onClick={() => {
+                    choose(c);
+                    editSeat(i);
+                    open("角色");
+                  }}
+                  aria-label={"更換" + ["下家", "對家", "上家"][i]}
+                >
+                  <img src={portrait(c)} alt="" />
+                  <span>{cast[c][0]}</span>
+                </button>
+              ))}
+            </div>
             <div className="choices">
               {["初級", "中級", "高級"].map((level, i) => (
                 <button
@@ -185,7 +219,7 @@ function App() {
                   className="lacquer"
                   onClick={() => {
                     open("");
-                    local(p.char, i);
+                    local(lineup, i);
                   }}
                 >
                   <strong>{level}</strong>
@@ -194,7 +228,7 @@ function App() {
                 </button>
               ))}
             </div>
-            <small>一人對戰三位電腦對手，無出牌時限。</small>
+            <small>點選頭像更換對手，選擇難度即可開局。</small>
           </>
         );
       case "好友開桌":
@@ -250,11 +284,15 @@ function App() {
               <button
                 className="lacquer gold"
                 onClick={() => {
-                  patch({ char: preview });
+                  const slot = opponent + 1;
+                  const duplicate = lineup.indexOf(preview);
+                  if (duplicate >= 0) lineup[duplicate] = lineup[slot];
+                  lineup[slot] = preview;
+                  patch({ char: lineup[0], opponents: lineup.slice(1) });
                   back();
                 }}
               >
-                {p.char === preview ? "使用中" : "選用角色"}
+                {lineup[opponent + 1] === preview ? "使用中" : "選用角色"}
               </button>
             </section>
             <div className="grid faces">
@@ -262,11 +300,12 @@ function App() {
                 <button
                   key={i}
                   className={preview === i ? "on" : ""}
+                  disabled={opponent >= 0 && i === p.char}
                   onClick={() => choose(i)}
                 >
                   <img loading="lazy" alt="" src={portrait(i)} />
                   <span>{name}</span>
-                  {i === p.char && <Check />}
+                  {i === lineup[opponent + 1] && <Check />}
                 </button>
               ))}
             </div>
