@@ -91,7 +91,20 @@ export function usePlay() {
     since = Date.now(),
   ) {
     const n = ++attempt.current;
-    setConnecting(token ? "正在重新連線…" : "正在連線…");
+    setConnecting(
+      token
+        ? "正在重新連線…"
+        : Date.now() - since > 1500
+          ? "正在喚醒牌局伺服器…"
+          : "正在連線…",
+    );
+    function retryLater() {
+      if (Date.now() - since >= (token ? 117000 : 45000)) return false;
+      retry.current = window.setTimeout(() => {
+        if (n === attempt.current) void online(path, char, token, since);
+      }, 1800);
+      return true;
+    }
     let url = import.meta.env.VITE_WS_URL as string | undefined;
     if (
       !url &&
@@ -113,9 +126,30 @@ export function usePlay() {
     }
     if (n !== attempt.current) return;
     if (!url || !/^wss?:\/\//.test(url)) {
+      if (!window.localFiles && location.protocol !== "file:" && retryLater())
+        return;
       leave();
       setNotice("目前尚未連上牌局伺服器，請先玩電腦對戰。");
       return;
+    }
+    // A sleeping BasicDeploy container can return an HTTP holding page before
+    // the game process is ready for a WebSocket upgrade.
+    if (url.endsWith(".basicdeploy.com")) {
+      clock.current = window.setTimeout(() => {
+        if (n === attempt.current && !token)
+          setConnecting("正在喚醒牌局伺服器…");
+      }, 2000);
+      try {
+        const res = await fetch(url.replace(/^wss:/, "https:") + "/health", {
+          cache: "no-store",
+          signal: AbortSignal.timeout(6500),
+        });
+        if (!res.ok || !(await res.json()).ok) throw Error();
+      } catch {
+        if (n !== attempt.current || retryLater()) return;
+      }
+      if (n !== attempt.current) return;
+      clearTimeout(clock.current);
     }
     const socket = new WebSocket(url + "/" + path);
     ws.current = socket;
@@ -127,13 +161,16 @@ export function usePlay() {
     clock.current = window.setTimeout(() => {
       if (!alive) socket.close();
     }, 8500);
-    socket.onopen = () => send({ op: "hello", char, token });
+    socket.onopen = () => {
+      if (n === attempt.current) send({ op: "hello", char, token });
+    };
     socket.onmessage = (e) => {
       if (n !== attempt.current) return;
       const packet = JSON.parse(e.data) as ResponseMsg;
       if (packet.error) setNotice(packet.error);
       if (packet.token) key = packet.token;
       if (packet.state) {
+        clearTimeout(clock.current);
         alive = true;
         code = packet.state.code;
         setConnecting("");
@@ -149,6 +186,8 @@ export function usePlay() {
     };
     socket.onclose = (e) => {
       if (n !== attempt.current) return;
+      clearTimeout(clock.current);
+      if (!alive && !key && e.code === 1006 && retryLater()) return;
       if (alive) since = Date.now();
       if (
         code &&

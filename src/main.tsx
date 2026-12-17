@@ -131,11 +131,13 @@ function App() {
     return () => window.removeEventListener("keydown", key);
   }, [page, g]);
   useEffect(() => {
+    if (room && page === "好友開桌") open("");
+  }, [room, page]);
+  useEffect(() => {
     if (!g) {
       played.current = "";
       return;
     }
-    if (page === "好友開桌") open("");
     const sig = g.round + "-" + g.streak + "-" + g.version;
     if (sig === played.current) return;
     played.current = sig;

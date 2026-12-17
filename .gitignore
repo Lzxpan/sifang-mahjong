@@ -1,5 +1,7 @@
 node_modules/
 dist/
+server/build/
+server/rooms/
 .wrangler/
 .env*
 .dev.vars*
