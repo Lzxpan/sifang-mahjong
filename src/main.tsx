@@ -16,6 +16,7 @@ import {
   BookOpen,
   ChartNoAxesColumn,
   AudioLines,
+  Download,
 } from "lucide-react";
 import {
   asset,
@@ -33,6 +34,7 @@ import {
 } from "./media";
 import { Tile, skinVars } from "./Tile";
 import { usePlay } from "./play";
+import { ShortcutHelp, useShortcut } from "./shortcut";
 import Board, { useTimer } from "./Board";
 import { tai, tileName, total } from "./rules";
 import "./style.css";
@@ -41,6 +43,7 @@ type Page =
   | ""
   | "電腦對戰"
   | "好友開桌"
+  | "加到桌面"
   | "角色"
   | "牌桌"
   | "音樂"
@@ -59,6 +62,7 @@ function read<T>(key: string, fallback: T): T {
 }
 function App() {
   const [page, open] = useState<Page>(initialCode ? "好友開桌" : "");
+  const shortcut = useShortcut(() => open("加到桌面"));
   const [code, setCode] = useState(initialCode);
   const [p, setPrefs] = useState(() => read("sifang-prefs", defaults));
   const [caption, subtitle] = useState(""),
@@ -194,6 +198,8 @@ function App() {
   }
   function menu() {
     switch (page) {
+      case "加到桌面":
+        return <ShortcutHelp />;
       case "電腦對戰":
         return (
           <>
@@ -538,6 +544,12 @@ function App() {
           style={{ backgroundImage: "url(" + asset("art/lobby.webp") + ")" }}
         >
           <h1 className="sr">四方好局</h1>
+          {shortcut.visible && (
+            <button className="shortcut" onClick={shortcut.install}>
+              <Download aria-hidden="true" />
+              加到桌面
+            </button>
+          )}
           <button
             aria-label="設定"
             className="gear"

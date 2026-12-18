@@ -36,6 +36,7 @@ const js = outputFiles
   .find((f) => f.path.endsWith(".js"))
   .text.replace(/<\/script/gi, "<\\/script");
 const html = readFileSync("index.html", "utf8")
+  .replace(/\s*<link rel="(?:manifest|apple-touch-icon)"[^>]*>/g, "")
   .replace("/icon.svg", inline("icon.svg", "image/svg+xml"))
   .replace("</head>", () => "<style>" + css + "</style></head>")
   .replace(

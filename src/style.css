@@ -114,6 +114,7 @@ button svg {
   background-color: #091834;
 }
 .gear,
+.shortcut,
 .controls button,
 .panel header button {
   width: 4.3cqw;
@@ -126,10 +127,37 @@ button svg {
   color: var(--gold);
   font-size: 2.15cqw;
 }
-.gear {
+.gear,
+.shortcut {
   position: absolute;
   right: 1.5%;
   top: 2%;
+}
+.shortcut {
+  right: 14%;
+  height: max(36px, 4.3cqw);
+  width: auto;
+  aspect-ratio: auto;
+  padding: 0 1.15em;
+  font-size: max(13px, 1.55cqw);
+  border-radius: 99px;
+  letter-spacing: 0.05em;
+  text-shadow: 0 1px 2px #000;
+}
+.shortcut-help a {
+  color: var(--gold);
+  text-underline-offset: 0.22em;
+  user-select: text;
+  cursor: grab;
+}
+.panel .shortcut-help p {
+  font-size: max(14px, 1em);
+}
+.shortcut-help svg {
+  width: 1.12em;
+  height: 1.12em;
+  vertical-align: -0.18em;
+  color: var(--gold);
 }
 .gear svg,
 .controls svg {
@@ -1072,6 +1100,23 @@ em {
   }
   .gear {
     width: 5.1cqw;
+  }
+  .shortcut {
+    height: max(40px, 5.1cqw);
+    font-size: max(13px, 1.9cqw);
+  }
+  .panel:has(.shortcut-help) {
+    width: min(75cqw, 440px);
+  }
+  .panel:has(.shortcut-help) header {
+    min-height: 42px;
+  }
+  .panel:has(.shortcut-help) header button {
+    width: 36px;
+    font-size: 16px;
+  }
+  .panel:has(.shortcut-help) h2 {
+    font-size: max(20px, 2.55cqw);
   }
   .choices button,
   .panel .lacquer {
