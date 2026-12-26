@@ -24,7 +24,8 @@ self.addEventListener('activate',e=>e.waitUntil((async()=>{
 self.addEventListener('fetch',e=>{
  const req=e.request
  if(req.method!=='GET'||!req.url.startsWith(self.registration.scope)||req.url===local('server.json'))return
- const url=req.mode==='navigate'&&new URL(req.url).pathname!==new URL(local('privacy.html')).pathname?local('index.html'):req.url
+ const documentPage=['privacy.html','terms.html'].some(f=>new URL(req.url).pathname===new URL(local(f)).pathname)
+ const url=req.mode==='navigate'&&!documentPage?local('index.html'):req.url
  e.respondWith((async()=>{
  const res=await (await caches.open(name)).match(url)
  if(!res)return fetch(req)

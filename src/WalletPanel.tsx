@@ -1,4 +1,5 @@
-import { useEffect,useState,type ReactNode } from 'react'
+import { useEffect,useRef,useState,type ReactNode } from 'react'
+import rating15 from './tw-rating-15.jpg?inline'
 import { createPortal } from 'react-dom'
 import { connectHost, native, request, inApp, testing, demo, fixture, account, restorePrefs, rememberPrefs, type Wallet } from './account'
 import './wallet.css'
@@ -7,6 +8,32 @@ const name='四方好局'
 const brand=import.meta.env.BASE_URL+'icon-512.png'
 function amount(n:number){return n.toLocaleString('en-US')+' 點'}
 function errorText(e:unknown){return e instanceof Error?e.message:'操作失敗，請稍後再試。'}
+
+// 只在玩家開啟時載入安裝包內的條款。Android 返回鍵先關閉條款，不離開帳號頁。
+function TermsButton({busy}:{busy:boolean}){
+  const reader=useRef<HTMLDialogElement>(null)
+  const [open,setOpen]=useState(false)
+  useEffect(()=>{
+    if(!open)return
+    const dialog=reader.current!
+    const back=(e:KeyboardEvent)=>{
+      if(e.key!=='Escape')return
+      e.preventDefault()
+      e.stopImmediatePropagation()
+      dialog.close()
+    }
+    dialog.showModal()
+    document.addEventListener('keydown',back,true)
+    return ()=>document.removeEventListener('keydown',back,true)
+  },[open])
+  return <>
+    <button type="button" disabled={busy} onClick={()=>setOpen(true)}>遊戲服務條款</button>
+    {open&&<dialog className="terms-reader" ref={reader} aria-label="遊戲服務條款" onClose={()=>setOpen(false)}>
+      <header><strong>{name}</strong><button type="button" onClick={()=>reader.current?.close()}>關閉條款</button></header>
+      <iframe title="遊戲服務條款及未成年人使用說明" sandbox="" src={import.meta.env.BASE_URL+'terms.html#app'}/>
+    </dialog>}
+  </>
+}
 
 // 示範存取碼只送往所屬遊戲的主機，驗證成功後清空，不寫入玩家設定。
 export function AccountGate({children}:{children:ReactNode}){
@@ -46,7 +73,8 @@ export function AccountGate({children}:{children:ReactNode}){
   }
   if(!inApp || signed)return children
   return <section className="game-account gate" style={{backgroundImage:'linear-gradient(90deg,#061726ef,#0a1a26d9), url('+brand+')'}}>
-    <div className="wallet-card"><img src={brand} alt=""/><div><h1>{name}</h1>
+    <div className="wallet-card"><div className="entry-login">
+    <div className="entry-brand"><img src={brand} alt=""/><h1>{name}</h1></div>
     {useCode?<form autoComplete="off" onSubmit={e=>{e.preventDefault();if(!busy)void login()}}>
       <p>示範帳號由審查人員共用，請勿輸入個人資料。</p>
       <input className="demo-code" type="password" aria-label="示範存取碼" placeholder="示範存取碼" required
@@ -56,10 +84,21 @@ export function AccountGate({children}:{children:ReactNode}){
     </form>:<>
     <p>首次登入贈送 5,000 點。隔天起，每天另補足 500 點免費點數。</p>
     <button className="google-entry" disabled={busy||!ready&&!error} onClick={login}>{busy?'登入中…':!ready?(error?'重新連線':'準備中…'):testing?'進入本機測試局':'使用 Google 帳戶登入'}</button>
-    <button disabled={busy} onClick={()=>void native('policy').catch(e=>notice(errorText(e)))}>隱私權政策</button>
     {!testing&&ready&&<button disabled={busy} onClick={()=>{notice('');setUseCode(true)}}>示範登入</button>}</>}
     <p role="status">{error|| (useCode?'':testing?'測試版 · 點數和正式帳戶分開':'使用 Google 帳號識別玩家，點數分遊戲保存。')}</p>
-    <small>請留意遊戲時間，避免沉迷。不得利用本遊戲賭博或從事違法行為。</small></div></div>
+    </div><div className="entry-safety">
+    <div className="entry-rating" aria-label="台灣遊戲分級與警語">
+      <img src={rating15} width="48" height="48" alt="輔導十五歲級"/>
+      <div><strong>台灣輔導十五歲級 · 未滿十五歲不得使用</strong><br/>牌類及益智娛樂（麻將）</div>
+    </div>
+    <div className="entry-notice">
+      <p>請留意遊戲時間，避免沉迷。不得利用本遊戲賭博或從事違法行為。</p>
+      <p>未滿十八歲的玩家須先由法定代理人閱讀、了解並同意全部條款。條款變更時也須重新取得同意。</p>
+      <p>需要 Android 8.0 以上、可用的 Android System WebView 和網路連線。</p>
+    </div>
+    <div className="entry-links"><TermsButton busy={busy}/>
+      <button disabled={busy} onClick={()=>void native('policy').catch(e=>notice(errorText(e)))}>隱私權政策</button>
+    </div></div></div>
   </section>
 }
 
@@ -150,6 +189,7 @@ export function WalletPanel({lobby}:{lobby:boolean}){
         {lobby && <><button className="gold-action" disabled={busy} onClick={()=>void run(watch)}>完成獎勵廣告，領取 1,000 點</button>
         <footer><button disabled={busy} onClick={()=>void run(async()=>{await native('privacy')})}>廣告隱私</button>
         <button disabled={busy} onClick={()=>void run(async()=>{await native('policy')})}>隱私權政策</button>
+        <TermsButton busy={busy}/>
         <button disabled={busy} onClick={()=>void run(()=>exit())}>登出</button>
         {!testing&&<button disabled={busy} onClick={()=>confirmRemoval(true)}>刪除帳號</button>}</footer></>}
         {!lobby&&<p>需要補點時，請回到首頁按「看完廣告領取 1,000 點」。</p>}</>}
