@@ -134,7 +134,7 @@ async function readHistory(route:string,origin:string|undefined,auth:string,b:Re
 
 function historyPage(){
   return `<!doctype html><html lang="zh-Hant"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
-  <meta name="referrer" content="no-referrer"><title>${w.title}｜個人遊戲歷程</title>
+  <meta name="referrer" content="strict-origin-when-cross-origin"><title>${w.title}｜個人遊戲歷程</title>
   <style>body{max-width:44em;margin:auto;padding:1rem;background:#101e29;color:#f6f1dc;font:16px/1.7 system-ui}
   h1,button{color:#ffe0a0}h1{font-size:1.38em}button,input{font:inherit;background:#213748;border:1px solid #b79a65;border-radius:8px;padding:.4em;color:#ffe0a0}
   li{border-top:1px solid #51616c;padding:.7em 0;white-space:pre-line}ul{padding:0;list-style:none}button:disabled{opacity:.5}

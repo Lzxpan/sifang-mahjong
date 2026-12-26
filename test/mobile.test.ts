@@ -45,6 +45,8 @@ test('Google 登入與刪除對象、獎勵簽章、重送及開發入口隔離'
   const {session,balance}=await post('login',{token})
   assert.equal(balance,5000)
   // 從舊版政策頁進入的 Google 查詢只允許閱讀，不發放點數也不能當作遊戲登入憑證。
+  const page=await real(url+'history')
+  assert.match(await page.text(),/<meta name="referrer" content="strict-origin-when-cross-origin">/)
   const readOnly=async(path:string,payload:object,auth='')=>real(url+path,{method:'POST',headers:{
     Origin:w.site,'Content-Type':'application/json',Authorization:auth},body:JSON.stringify(payload)})
   const credential=await issue('U')
