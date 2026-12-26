@@ -45,7 +45,7 @@ export function AccountGate({children}:{children:ReactNode}){
   if(!inApp || signed)return children
   return <section className="game-account gate" style={{backgroundImage:'linear-gradient(90deg,#061726ef,#0a1a26d9), url('+brand+')'}}>
     <div className="wallet-card"><img src={brand} alt=""/><div><h1>{name}</h1>
-    <p>首次登入贈送 5,000 點　·　入桌預留 400 點，每莊 100 點</p>
+    <p>首次登入贈送 5,000 點。隔天起，每天另補足 500 點免費點數。</p>
     <button className="google-entry" disabled={busy||!ready&&!error} onClick={login}>{busy?'登入中…':!ready?(error?'重新連線':'準備中…'):testing?'進入本機測試局':'使用 Google 帳戶登入'}</button>
     <p role="status">{error|| (testing?'測試版 · 點數和正式帳戶分開':'使用 Google 帳號識別玩家，點數分遊戲保存。')}</p></div></div>
   </section>
@@ -77,18 +77,24 @@ export function WalletPanel({lobby}:{lobby:boolean}){
     window.addEventListener('focus',refresh)
     return ()=>window.removeEventListener('focus',refresh)
   },[lobby])
+  // 長時間停在首頁時，依伺服器提供的換日時間重新查詢，不採用手機日期發點。
+  useEffect(()=>{
+    if(!lobby || !info?.nextDayInMs)return
+    const timer=setTimeout(()=>{void request('status').catch(()=>{})},info.nextDayInMs)
+    return ()=>clearTimeout(timer)
+  },[lobby,info])
   if(!inApp)return null
   async function watch(){
     notify('正在載入獎勵廣告，請稍候。')
     const {ticket}=await request('ticket')
-    const before=(await request('status')).balance
+    const before=(await request('status')).saved
     const ad=await native('ad',{ticket})
     if(ad.state!=='earned'){notify('未完成獎勵條件，未加點。');return}
     notify('廣告已看完，正在確認 1,000 點是否入帳。')
     if(testing)await request('test-ad',{ticket})
     for(let i=0;i<6;i++){
       const after=await request('status')
-      if(after.balance>=before+1000){notify('已領取 1,000 點');return}
+      if(after.saved>=before+1000){notify('已領取 1,000 點');return}
       await new Promise(r=>setTimeout(r,1800))
     }
     notify('獎勵核對中，稍後請重新查看餘額。')
@@ -118,10 +124,12 @@ export function WalletPanel({lobby}:{lobby:boolean}){
       {confirmDelete?<><p>刪除後無法取回本遊戲帳號、剩餘點數及交易紀錄。另一款遊戲及 Google 帳號不受影響。</p>
         <button disabled={busy} onClick={()=>void run(()=>exit(true))}>以 Google 確認並永久刪除</button>
         <button disabled={busy} onClick={()=>confirmRemoval(false)}>取消</button></>:<>
+        {info && <p>免費點數 {amount(info.free)}　保留點數 {amount(info.saved)}<br/>
+          首次登入隔天起，每天補到 500 點，先用免費點數。<br/>
+          首次贈點和廣告獎勵都會保留，可累加。</p>}
         <p>{info?.held?'本桌另預留 '+amount(info.held)+'。':''}入桌預留 400 點，實際參與每莊扣 100 點，連莊不重扣。</p>
         {retry && <button disabled={busy} onClick={()=>{close();retry.run()}}>重試開局</button>}
         {lobby && <><button className="gold-action" disabled={busy} onClick={()=>void run(watch)}>完成獎勵廣告，領取 1,000 點</button>
-        <button disabled={busy||!info?.daily} onClick={()=>void run(async()=>{await request('daily');notify('已補足最低開局點數。')})}>每日免費補到 400 點</button>
         <footer><button disabled={busy} onClick={()=>void run(async()=>{await native('privacy')})}>廣告隱私</button>
         <button disabled={busy} onClick={()=>void run(()=>exit())}>登出</button>
         {!testing&&<button disabled={busy} onClick={()=>confirmRemoval(true)}>刪除帳號</button>}</footer></>}

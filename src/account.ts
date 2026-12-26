@@ -29,7 +29,7 @@ export function native(op:string,value:Record<string,string>={}):Promise<Reply>{
     host.postMessage(JSON.stringify({id,op,...value}))
   })
 }
-export type Wallet={balance:number;available:number;held:number;daily:boolean;minimum:number}
+export type Wallet={balance:number;available:number;held:number;free:number;saved:number;nextDayInMs:number;minimum:number}
 type Packet=Wallet & {account:string;session:string;ticket:string;nonce:string;error?:string}
 export async function connectHost(){
   const config=await native('config')

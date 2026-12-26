@@ -49,28 +49,58 @@ export function atomic<T>(update: () => T): T {
   try { const value=update(); db.exec('COMMIT'); return value }
   catch(e) { db.exec('ROLLBACK'); throw e }
 }
-const now = Date.now
+const now = () => Date.now()
 const day = (time: number) => new Date(time + 8*3600000).toISOString().slice(0,10)
+// 2026-12-26 Steve Peng。舊餘額全數保留，首次登入當天不另外發免費點數。
+// balance 仍是含預留的總額，free 只記其中可在隔日補足的部分。
+if(!db.prepare('PRAGMA table_info(accounts)').all().some(c=>c.name==='free')) atomic(()=>{
+  db.exec(`ALTER TABLE accounts ADD COLUMN free INTEGER NOT NULL DEFAULT 0 CHECK(free BETWEEN 0 AND 500 AND free<=balance);
+    UPDATE accounts SET day=(SELECT date(at/1000,'unixepoch','+8 hours') FROM journal
+      WHERE journal.user=accounts.user AND event='welcome') WHERE day IS NULL`)
+})
+
+// 查詢或扣點都使用伺服器的台灣日期。跨日只加差額，和同一筆對局交易一起提交。
 export function wallet(user:string, time=now()) {
-  const row=db.prepare('SELECT balance,day FROM accounts WHERE user=?').get(user)
+  const read=db.prepare('SELECT balance,day,free FROM accounts WHERE user=?')
+  const row=read.get(user)
   requireValid(row,'請重新登入。')
   const held=Number(db.prepare('SELECT COALESCE(sum(remaining),0) AS held FROM holds WHERE user=? AND expires>?').get(user,time)!.held)
-  return {balance:Number(row.balance), held, available:Number(row.balance)-held, minimum, daily:row.day!==day(time) && !held && Number(row.balance)<minimum}
+  const today=day(time)
+  let balance=Number(row.balance), free=Number(row.free)
+  if(!row.day || String(row.day)<today) {
+    const refillDay=()=>{
+      const fresh=read.get(user)!
+      balance=Number(fresh.balance)
+      free=Number(fresh.free)
+      if(fresh.day && String(fresh.day)>=today)return
+      const add=500-free
+      balance+=add
+      free=500
+      db.prepare('UPDATE accounts SET balance=?,free=?,day=? WHERE user=?').run(balance,free,today,user)
+      if(add)db.prepare('INSERT INTO journal(user,event,delta,after_balance,at,held) VALUES(?,?,?,?,?,?)').run(user,'daily/'+today,add,balance,time,held)
+    }
+    if(db.isTransaction)refillDay()
+    else atomic(refillDay)
+  }
+  return {balance, free, saved:balance-free, held, available:balance-held, minimum, daily:false,
+    nextDayInMs:86400000-(time+8*3600000)%86400000}
 }
 function booked(user:string,event:string) {
   return !!db.prepare('SELECT 1 FROM journal WHERE user=? AND event=?').get(user,event)
 }
 function change(user:string,event:string,delta:number) {
-  requireValid(wallet(user).available+delta>=0,'點數不足，請回大廳補點。')
-  db.prepare('UPDATE accounts SET balance=balance+? WHERE user=?').run(delta,user)
-  const after=wallet(user)
-  db.prepare('INSERT INTO journal(user,event,delta,after_balance,at,held) VALUES(?,?,?,?,?,?)').run(user,event,delta,after.balance,now(),after.held)
+  const time=now()
+  const before=wallet(user,time)
+  requireValid(before.available+delta>=0,'點數不足，請回大廳補點。')
+  const spentFree=Math.min(before.free,Math.max(0,-delta))
+  db.prepare('UPDATE accounts SET balance=balance+?,free=free-? WHERE user=?').run(delta,spentFree,user)
+  db.prepare('INSERT INTO journal(user,event,delta,after_balance,at,held) VALUES(?,?,?,?,?,?)').run(user,event,delta,before.balance+delta,time,before.held)
 }
 // 同一 Google 帳號只在首次建立時發點。帳號及交易各自限制在單一遊戲內。
 export function login(subject:string) {
   return atomic(()=>{
     const user=digest('google/'+subject), session=uid()
-    if (db.prepare('INSERT OR IGNORE INTO accounts(user,balance) VALUES(?,0)').run(user).changes)
+    if (db.prepare('INSERT OR IGNORE INTO accounts(user,balance,day) VALUES(?,0,?)').run(user,day(now())).changes)
       change(user,'welcome',5000)
     db.prepare('DELETE FROM sessions WHERE expires<=?').run(now())
     db.prepare('DELETE FROM rewards WHERE tx IS NULL AND expires<=?').run(now())
@@ -96,14 +126,8 @@ export function erase(subject:string) {
   })
 }
 export function refill(user:string,time=now()) {
-  return atomic(()=>{
-    const w=wallet(user,time)
-    if(w.daily) {
-      change(user,'daily/'+day(time),minimum-w.balance)
-      db.prepare('UPDATE accounts SET day=? WHERE user=?').run(day(time),user)
-    }
-    return wallet(user,time)
-  })
+  // 舊版的手動補點請求只能同步當日餘額。
+  return wallet(user,time)
 }
 export function reserve(user:string,match:string) {
   const existing=db.prepare('SELECT expires FROM holds WHERE user=? AND match=?').get(user,match)
