@@ -6,7 +6,7 @@ import {once} from 'node:events'
 process.env.NODE_ENV='production'
 process.env.GAME_DATA=':memory:'
 const w=await import('../server/wallet')
-const {mobile}=await import('../server/mobile')
+const {mobile,fullUnit}=await import('../server/mobile')
 
 // 只在回送位址使用臨時測試金鑰。測試簽章驗證、帳號綁定及重送，不連 Google 或正式廣告服務。
 test('Google 登入與刪除對象、獎勵簽章、重送及開發入口隔離',async t=>{
@@ -51,9 +51,21 @@ test('Google 登入與刪除對象、獎勵簽章、重送及開發入口隔離'
   const query='ad_network=1&ad_unit='+w.rewardUnit+'&custom_data='+ticket+'&reward_amount=1000&reward_item=%E9%BB%9E%E6%95%B8&timestamp='+Date.now()+'&transaction_id=local-check'
   const callback=(q:string)=>url+'ssv?'+q+'&signature='+sign('sha256',Buffer.from(q),ad.privateKey).toString('base64url')+'&key_id=17'
   const correct=callback(query)
+  assert.match(fullUnit,/^ca-app-pub-\d{16}\/\d{10}$/)
+  assert.equal(fullUnit.split('/')[1],w.rewardUnit)
+  assert.equal((await real(callback(query.replace(w.rewardUnit,'ca-app-pub-0000000000000000/'+w.rewardUnit)))).status,400)
+  const probe=query.replace('&custom_data='+ticket,'').replace(w.rewardUnit,'preview').replace('1000&','1&')
+  assert.equal((await real(callback(probe))).status,200)
+  const chineseProbe=probe.replace('%E9%BB%9E%E6%95%B8','點數')
+  assert.equal((await real(callback(chineseProbe))).status,200)
+  assert.equal((await real(callback(chineseProbe).replace('點數','點券'))).status,400)
+  assert.equal((await real(callback(probe).replace('preview','changed'))).status,400)
+  assert.equal((await real(callback(query.replace('1000&','1&')))).status,400)
+  assert.equal((await real(callback(query.replace(ticket,'invalid-ticket')))).status,400)
   assert.equal((await real(callback(query.replace(w.rewardUnit,'other')))).status,400)
   assert.equal((await real(correct.replace('1000&','1001&'))).status,400)
   assert.equal((await post('status',{},session)).balance,5000)
+  assert.equal((await real(callback(query.replace(w.rewardUnit,fullUnit).replace('%E9%BB%9E%E6%95%B8','點數')))).status,200)
   for(let i=0;i<2;i++)assert.equal((await real(correct)).status,200)
   assert.equal((await post('status',{},session)).balance,6000)
   assert.ok((await post('delete',{token:await issue('U')},session)).deleted)

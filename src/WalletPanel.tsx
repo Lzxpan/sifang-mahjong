@@ -79,10 +79,12 @@ export function WalletPanel({lobby}:{lobby:boolean}){
   },[lobby])
   if(!inApp)return null
   async function watch(){
+    notify('正在載入獎勵廣告，請稍候。')
     const {ticket}=await request('ticket')
     const before=(await request('status')).balance
     const ad=await native('ad',{ticket})
     if(ad.state!=='earned'){notify('未完成獎勵條件，未加點。');return}
+    notify('廣告已看完，正在確認 1,000 點是否入帳。')
     if(testing)await request('test-ad',{ticket})
     for(let i=0;i<6;i++){
       const after=await request('status')
@@ -104,7 +106,13 @@ export function WalletPanel({lobby}:{lobby:boolean}){
   }
   const close=()=>{show(false);notify('');confirmRemoval(false);setRetry(undefined)}
   return createPortal(<>
-    {lobby && <button className="coin-entry" onClick={()=>{show(true);void run(async()=>{await request('status')})}}><b>點</b>{info?amount(info.available):'查看點數'}</button>}
+    {lobby && !visible && <div className="lobby-wallet">
+      <button className="coin-entry" disabled={busy} onClick={()=>{show(true);void run(async()=>{await request('status')})}}><b aria-hidden="true">點</b>{info?amount(info.available):'查看點數'}</button>
+      <button className="coin-entry watch-reward" disabled={busy} onClick={()=>{show(true);void run(watch)}}>
+        <svg aria-hidden="true" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8"><rect x="2" y="4" width="20" height="16" rx="4"/><path d="M10 8.5 16 12l-6 3.5Z" fill="currentColor" strokeLinejoin="round"/></svg>
+        看完廣告領取 1,000 點
+      </button>
+    </div>}
     {visible && <div className="game-account" role="dialog" aria-label="我的點數"><div className="wallet-sheet">
       <header><strong>{name}　{info?amount(info.available):'我的點數'}</strong><button disabled={busy} onClick={close}>關閉</button></header>
       {confirmDelete?<><p>刪除後無法取回本遊戲帳號、剩餘點數及交易紀錄。另一款遊戲及 Google 帳號不受影響。</p>
@@ -117,7 +125,7 @@ export function WalletPanel({lobby}:{lobby:boolean}){
         <footer><button disabled={busy} onClick={()=>void run(async()=>{await native('privacy')})}>廣告隱私</button>
         <button disabled={busy} onClick={()=>void run(()=>exit())}>登出</button>
         {!testing&&<button disabled={busy} onClick={()=>confirmRemoval(true)}>刪除帳號</button>}</footer></>}
-        {!lobby&&<p>需要補點時請回到大廳。</p>}</>}
+        {!lobby&&<p>需要補點時，請回到首頁按「看完廣告領取 1,000 點」。</p>}</>}
         <p role="status">{message||(busy?'處理中…':'')}</p>
       </div></div>}
     </>,document.body)

@@ -14,6 +14,10 @@
 .wallet-sheet .gold-action{background:#edcf87;color:#281f15}
 .wallet-sheet footer{margin-top:9px;border-top:1px solid #ffffff25;padding-top:8px}
 .wallet-sheet footer button{font-size:13px;background:none;border:none;padding:5px}
-button.coin-entry{position:fixed;top:max(7px,env(safe-area-inset-top));left:50%;transform:translateX(-50%);z-index:16;background:#0c202feb;box-shadow:0 2px 8px #0006;font-size:clamp(12px,1.65vw,17px);padding:4px 11px;min-height:31px;border-radius:28px;gap:7px}
+.lobby-wallet{position:fixed;top:max(7px,env(safe-area-inset-top));left:50%;transform:translateX(-50%);z-index:16;display:flex;align-items:center;gap:8px}
+.lobby-wallet button.coin-entry{margin:0;background:#0c202ff5;box-shadow:0 2px 8px #0006;font-size:clamp(13px,1.65vw,17px);padding:4px 11px;min-height:36px;border-radius:28px;gap:6px;white-space:nowrap}
+.lobby-wallet button.watch-reward{color:#432406;background:linear-gradient(#fff3c3,#f4c267);border-color:#916021;box-shadow:inset 0 0 0 2px #fff1bc,0 2px 7px #30190261}
+.lobby-wallet button.watch-reward:active{background:#edb654}
+@media(max-height:415px){.lobby-wallet{left:calc(50% + 16vh)}}
 .coin-entry b{display:grid;place-items:center;background:#efcb82;color:#472c12;width:20px;height:20px;font-size:12px;border-radius:50%}
 @media(max-height:430px){.wallet-sheet{padding:12px}.game-account p{margin:5px 0}.wallet-sheet footer{padding-top:4px;margin-top:5px}}

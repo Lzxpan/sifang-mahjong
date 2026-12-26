@@ -2,6 +2,8 @@ import type {IncomingMessage, ServerResponse} from 'node:http'
 import {createPublicKey,verify} from 'node:crypto'
 import * as w from './wallet'
 
+// 僅接受本遊戲的公開廣告單元編號或完整識別碼，兩種寫法都要驗簽。
+export const fullUnit='ca-app-pub-5238757056245848/'+w.rewardUnit
 const nonces=new Map<string,number>()
 function nonce(){
   for(const [n,until] of nonces) if(until<Date.now()) nonces.delete(n)
@@ -37,17 +39,29 @@ async function google(token:string) {
   return p.sub as string
 }
 
-// 驗簽必須使用未解碼的查詢字串。僅接受該遊戲的廣告單元及伺服器發出的獎勵編號。
+// 依 Google 的 URI.getQuery() 範例處理中文「點數」。不更動欄位順序、分隔符或領獎編號。
 async function reward(query:string) {
   const m=/^(.+)&signature=([^&]+)&key_id=(\d+)$/.exec(query)
   w.requireValid(m,'缺少廣告驗證。')
   const key=(await keys('https://www.gstatic.com/admob/reward/verifier-keys.json')).find(k=>String(k.keyId)===m[3])
-  w.requireValid(key && verify('sha256',Buffer.from(m[1]),key.pem,Buffer.from(decodeURIComponent(m[2]),'base64url')),'廣告驗證失敗。')
+  w.requireValid(key,'查無廣告驗證金鑰。')
+  const signature=Buffer.from(decodeURIComponent(m[2]),'base64url')
+  const utf8=m[1].replace(/(^|&)reward_item=%E9%BB%9E%E6%95%B8(?=&|$)/i,'$1reward_item=點數')
+  const valid=(data:string)=>verify('sha256',Buffer.from(data),key.pem,signature)
+  const rawOK=valid(m[1])
+  w.requireValid(rawOK || (utf8!==m[1] && valid(utf8)),'廣告驗證失敗。')
   const p=new URLSearchParams(m[1])
   const tx=p.get('transaction_id')
-  w.requireValid(p.get('ad_unit')===w.rewardUnit && p.get('reward_amount')==='1000' && tx && tx.length<=128,'獎勵資料有誤。')
-  if(!p.get('custom_data')) return // 僅驗網址，不發點。
-  w.grant(p.get('custom_data')!,tx)
+  const ticket=p.get('custom_data')
+  const unit=p.get('ad_unit')
+  const unitOK=unit===w.rewardUnit || unit===fullUnit, amountOK=p.get('reward_amount')==='1000'
+  // 2026-12-26 Steve Peng。後台驗證網址未帶玩家領獎編號。驗簽後只回應，不異動點數。
+  if(!ticket){
+    console.info('AdMob URL check',{unitOK,amountOK,transaction:!!tx,rawOK,full:unit===fullUnit})
+    return
+  }
+  w.requireValid(unitOK && amountOK && tx && tx.length<=128,'獎勵資料有誤。')
+  w.grant(ticket,tx)
 }
 
 function management() {
@@ -135,6 +149,7 @@ export async function mobile(req:IncomingMessage,res:ServerResponse){
     return json(w.wallet(user))
   }catch(e){
     const error=w.reason(e)
+    if(route==='ssv' && url.includes('signature=')) console.warn('AdMob SSV rejected',error)
     res.writeHead(error==='請重新登入。'?401:400).end(JSON.stringify({error}))
   }
 }
