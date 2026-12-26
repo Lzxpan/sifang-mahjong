@@ -20,6 +20,7 @@ const { outputFiles } = await build({
   target: "es2022",
   outfile: "offline/app.js",
   external: ["/song.woff2"],
+  loader: { ".jpg": "dataurl" },
   define: {
     "import.meta.env.BASE_URL": '""',
     "import.meta.env.PROD": "false",

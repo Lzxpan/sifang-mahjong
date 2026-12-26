@@ -40,6 +40,7 @@ import { usePlay } from "./play";
 import { ShortcutHelp, useShortcut } from "./shortcut";
 import Board, { useTimer } from "./Board";
 import { tai, tileName, total } from "./rules";
+import rating15 from "./tw-rating-15.jpg?inline";
 import "./style.css";
 
 type Page =
@@ -521,13 +522,14 @@ function App() {
         );
     }
   }
+  const lobby = !g && !room && !page && !connecting && !notice;
   return (
     <main
       onPointerDown={unlock}
       onKeyDown={unlock}
       className={p.big ? "big" : ""}
     >
-      <WalletPanel lobby={!g && !room && !page && !connecting && !notice}/>
+      <WalletPanel lobby={lobby}/>
       {g ? (
         <Board
           chat={chat}
@@ -552,6 +554,15 @@ function App() {
           style={{ backgroundImage: "url(" + asset("art/lobby.webp") + ")" }}
         >
           <h1 className="sr">四方好局</h1>
+          {!inApp && lobby && (
+            <aside className="tw-rating" aria-label="遊戲分級與警語">
+              <img src={rating15} alt="輔導十五歲級" />
+              <div>
+                <strong>輔導十五歲級　｜　牌類及益智娛樂</strong>
+                <p>請留意遊戲時間，避免沉迷。<br />不得利用本遊戲賭博或從事違法行為。</p>
+              </div>
+            </aside>
+          )}
           {!inApp && shortcut.visible && (
             <button className="shortcut" onClick={shortcut.install}>
               <Download aria-hidden="true" />

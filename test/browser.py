@@ -17,6 +17,9 @@ def press(l):
 with sync_playwright() as pw:
     b=pw.chromium.launch(executable_path=shutil.which('chromium'),args=['--no-sandbox','--enable-unsafe-swiftshader'])
     p=open_table(b,844,390)
+    rating=p.locator('.tw-rating')
+    assert '避免沉迷' in rating.inner_text() and '不得利用本遊戲賭博或從事違法行為' in rating.inner_text()
+    assert rating.get_by_alt_text('輔導十五歲級').evaluate('img=>img.naturalWidth>0 && img.width>=45 && img.height>=45')
     tap(p,'角色')
     for i in range(30):
         press(p.locator('.faces button').nth(i))
@@ -29,6 +32,7 @@ with sync_playwright() as pw:
     p.get_by_text('高級').click()
     assert p.locator('.pos1 .badge b').inner_text()=='沙賈汗'
     assert p.locator('.hand button').count()==17
+    assert rating.count()==0
     for d in range(10):
         tap(p,'設定');tap(p,'更換牌桌')
         tap(p,'牌桌風格')
