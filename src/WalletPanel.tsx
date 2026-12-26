@@ -47,7 +47,9 @@ export function AccountGate({children}:{children:ReactNode}){
     <div className="wallet-card"><img src={brand} alt=""/><div><h1>{name}</h1>
     <p>首次登入贈送 5,000 點。隔天起，每天另補足 500 點免費點數。</p>
     <button className="google-entry" disabled={busy||!ready&&!error} onClick={login}>{busy?'登入中…':!ready?(error?'重新連線':'準備中…'):testing?'進入本機測試局':'使用 Google 帳戶登入'}</button>
-    <p role="status">{error|| (testing?'測試版 · 點數和正式帳戶分開':'使用 Google 帳號識別玩家，點數分遊戲保存。')}</p></div></div>
+    <button disabled={busy} onClick={()=>void native('policy').catch(e=>notice(errorText(e)))}>隱私權政策</button>
+    <p role="status">{error|| (testing?'測試版 · 點數和正式帳戶分開':'使用 Google 帳號識別玩家，點數分遊戲保存。')}</p>
+    <small>請留意遊戲時間，避免沉迷。不得利用本遊戲賭博或從事違法行為。</small></div></div>
   </section>
 }
 
@@ -131,6 +133,7 @@ export function WalletPanel({lobby}:{lobby:boolean}){
         {retry && <button disabled={busy} onClick={()=>{close();retry.run()}}>重試開局</button>}
         {lobby && <><button className="gold-action" disabled={busy} onClick={()=>void run(watch)}>完成獎勵廣告，領取 1,000 點</button>
         <footer><button disabled={busy} onClick={()=>void run(async()=>{await native('privacy')})}>廣告隱私</button>
+        <button disabled={busy} onClick={()=>void run(async()=>{await native('policy')})}>隱私權政策</button>
         <button disabled={busy} onClick={()=>void run(()=>exit())}>登出</button>
         {!testing&&<button disabled={busy} onClick={()=>confirmRemoval(true)}>刪除帳號</button>}</footer></>}
         {!lobby&&<p>需要補點時，請回到首頁按「看完廣告領取 1,000 點」。</p>}</>}

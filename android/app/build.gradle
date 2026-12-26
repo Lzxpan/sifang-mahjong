@@ -1,0 +1,95 @@
+plugins {
+    id 'com.android.application'
+    id 'org.jetbrains.kotlin.android'
+}
+
+def config = new Properties()
+def local = rootProject.file('game.properties')
+if (local.exists()) local.withInputStream { config.load(it) }
+def gameRoot = rootProject.projectDir.parentFile
+def quote = { value -> groovy.json.JsonOutput.toJson(value.toString()) }
+def testApp = 'ca-app-pub-3940256099942544~3347511713'
+def testReward = 'ca-app-pub-3940256099942544/5224354917'
+def keyPath = System.getenv('GAME_STORE')
+def appId = config.getProperty('adsApp','')
+def reward = config.getProperty('rewardUnit','')
+def client = config.getProperty('googleClient','')
+
+android {
+    namespace 'com.lzxpan.games'
+    compileSdk 36
+    defaultConfig {
+        applicationId 'com.lzxpan.sifangmahjong'
+        minSdk 26
+        targetSdk 36
+        versionCode 2
+        versionName '1.0.1'
+        resValue 'string', 'app_name', '四方好局'
+        buildConfigField 'String', 'GOOGLE_CLIENT', quote(client)
+    }
+    signingConfigs {
+        upload {
+            if (keyPath) {
+                storeFile file(keyPath)
+                storePassword System.getenv('GAME_PASSWORD')
+                keyAlias 'upload'
+                keyPassword System.getenv('GAME_PASSWORD')
+            }
+        }
+    }
+    buildTypes {
+        debug {
+            applicationIdSuffix '.dev'
+            manifestPlaceholders = [adsApp: testApp, cleartext: 'true']
+            buildConfigField 'String','REWARD',quote(testReward)
+            buildConfigField 'String','SERVICE',quote('http://127.0.0.1:18762')
+        }
+        release {
+            signingConfig signingConfigs.upload
+            manifestPlaceholders = [adsApp: appId ?: testApp, cleartext: 'false']
+            buildConfigField 'String','REWARD',quote(reward)
+            buildConfigField 'String','SERVICE',quote('https://cbc6r6ef.basicdeploy.com')
+        }
+    }
+    buildFeatures { buildConfig true }
+    compileOptions { sourceCompatibility JavaVersion.VERSION_17; targetCompatibility JavaVersion.VERSION_17 }
+    kotlinOptions { jvmTarget = '17' }
+    androidResources { noCompress += ['mp3','ogg','m4a','woff2','webp'] }
+    sourceSets.main.assets.srcDirs = [new File(gameRoot,'dist')]
+    sourceSets.main.res.srcDir layout.buildDirectory.dir('generated/gameRes')
+}
+
+def prepareWeb = tasks.register('prepareWeb',Exec) {
+    workingDir gameRoot
+    inputs.files(fileTree(gameRoot) { include 'src/**','public/**','scripts/cache.mjs','index.html','package*.json','tsconfig.json','vite.config.ts' })
+    outputs.dir new File(gameRoot,'dist')
+    environment 'BASE_PATH','/'
+    environment 'VITE_GAME_ORIGIN',''
+    environment 'VITE_WS_URL',''
+    commandLine System.getProperty('os.name').startsWith('Windows') ? ['cmd.exe','/d','/c','npm.cmd','run','build'] : ['npm','run','build']
+}
+def icon = tasks.register('gameIcon',Copy) {
+    from new File(gameRoot,'public/icon-512.png')
+    into layout.buildDirectory.dir('generated/gameRes/drawable-nodpi')
+    rename { 'game_icon.png' }
+}
+tasks.named('preBuild') { dependsOn prepareWeb, icon }
+tasks.register('checkStoreConfig') {
+    doLast {
+        if (!keyPath || !appId.matches('ca-app-pub-[0-9]{16}~[0-9]{10}') || !reward.matches('ca-app-pub-[0-9]{16}/[0-9]{10}') ||
+            appId == testApp || reward == testReward || !client.endsWith('.apps.googleusercontent.com')) {
+            throw new GradleException('正式簽署、Google 登入及 AdMob 設定必須齊全。')
+        }
+    }
+}
+tasks.matching { it.name in ['packageRelease','packageReleaseBundle','signReleaseBundle'] }.configureEach { dependsOn 'checkStoreConfig' }
+
+dependencies {
+    implementation 'androidx.webkit:webkit:1.14.0'
+    implementation 'androidx.credentials:credentials:1.5.0'
+    implementation 'androidx.credentials:credentials-play-services-auth:1.5.0'
+    implementation 'com.google.android.libraries.identity.googleid:googleid:1.1.1'
+    implementation 'androidx.activity:activity-ktx:1.10.1'
+    implementation 'com.google.android.gms:play-services-ads:25.6.0'
+    implementation 'com.google.android.ump:user-messaging-platform:4.0.0'
+}
