@@ -2,7 +2,7 @@ import { readdirSync, readFileSync, writeFileSync } from "node:fs";
 import { createHash } from "node:crypto";
 const files = readdirSync("dist", { recursive: true, withFileTypes: true })
   .filter((f) => f.isFile())
-  .map((f) => (f.parentPath + "/" + f.name).replace(/^dist\//, ""))
+  .map((f) => (f.parentPath + "/" + f.name).replaceAll("\\", "/").replace(/^dist\//, ""))
   .filter((f) => !["server.json", "sw.js"].includes(f));
 const ver = createHash("sha256");
 for (const f of files) ver.update(readFileSync("dist/" + f));

@@ -1,0 +1,19 @@
+.game-account,.coin-entry{font-family:system-ui,"Microsoft JhengHei",sans-serif;line-height:1.5;letter-spacing:normal}
+.game-account{position:fixed;inset:0;z-index:2147483640;display:grid;place-items:center;background:#07101bd9;color:#ffedce;text-align:center;overflow:auto;font-size:clamp(14px,2.25vh,19px);background-size:cover;background-position:center}
+.game-account.gate{background-color:#0c2130}
+.wallet-card,.wallet-sheet{margin:auto;padding:clamp(15px,4vh,36px);border:1px solid #dcb56899;border-radius:22px;background:linear-gradient(145deg,#263945f5,#101d2afc);width:min(90vw,500px);box-sizing:border-box;box-shadow:0 15px 50px #0006}
+.wallet-card{display:flex;align-items:center;gap:5vw;width:auto;max-width:93vw;text-align:left}
+.wallet-card img{width:min(20vw,32vh);border-radius:25%;box-shadow:0 4px 20px #061522aa}
+.wallet-card h1{font:700 clamp(26px,7vh,54px)/1.2 serif;letter-spacing:.15em;color:#ffdb92;margin:0}
+.game-account p{font-size:inherit;color:#dde6e5;margin:12px 0;white-space:normal}
+.game-account button,.coin-entry{display:inline-flex;align-items:center;justify-content:center;width:auto;min-height:36px;height:auto;padding:7px 14px;border:1px solid #f6cc7c80;border-radius:12px;background:#1f3341;color:#ffedc1;font:600 15px/1.38 system-ui;cursor:pointer;margin:3px;white-space:normal}
+.game-account .google-entry{background:white;color:#1f1f1f;border-radius:26px;padding:12px 22px;font-weight:500}
+.game-account button:disabled{opacity:.55}
+.wallet-sheet header,.wallet-sheet footer{display:flex;justify-content:space-between;align-items:center;gap:6px;flex-wrap:wrap}
+.wallet-sheet strong{font-size:1.25em;color:#f8d795}
+.wallet-sheet .gold-action{background:#edcf87;color:#281f15}
+.wallet-sheet footer{margin-top:9px;border-top:1px solid #ffffff25;padding-top:8px}
+.wallet-sheet footer button{font-size:13px;background:none;border:none;padding:5px}
+button.coin-entry{position:fixed;top:max(7px,env(safe-area-inset-top));left:50%;transform:translateX(-50%);z-index:16;background:#0c202feb;box-shadow:0 2px 8px #0006;font-size:clamp(12px,1.65vw,17px);padding:4px 11px;min-height:31px;border-radius:28px;gap:7px}
+.coin-entry b{display:grid;place-items:center;background:#efcb82;color:#472c12;width:20px;height:20px;font-size:12px;border-radius:50%}
+@media(max-height:430px){.wallet-sheet{padding:12px}.game-account p{margin:5px 0}.wallet-sheet footer{padding-top:4px;margin-top:5px}}

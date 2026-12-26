@@ -1,3 +1,6 @@
+import * as points from "./wallet";
+import { mobile } from "./mobile";
+import type { Line } from "../src/wire";
 import { randomInt, randomUUID } from "node:crypto";
 import { createServer } from "node:http";
 import {
@@ -21,6 +24,11 @@ import {
 } from "../src/game";
 import type { RequestMsg, ResponseMsg, RoomView } from "../src/wire";
 interface Seat {
+  account?: string;
+  identity: string;
+  hold?: string;
+  recent?: number[];
+  agreed?: boolean;
   char: number;
   token: string;
   until: number;
@@ -36,6 +44,7 @@ interface Room {
   auto: number;
   expires: number;
 }
+const appSockets=new WeakSet<WebSocket>();
 const tables = new Map<string, Table>();
 const roomDir = process.env.ROOM_DIR;
 const production = process.env.NODE_ENV === "production";
@@ -63,6 +72,7 @@ const fail = (ws: WebSocket, error: string) => {
   ws.close(4000, "invalid session");
 };
 class Table {
+  private chat: Line[]=[];
   private timer?: NodeJS.Timeout;
   private sockets = new Map<number, WebSocket>();
   constructor(readonly data: Room) {
@@ -71,12 +81,15 @@ class Table {
   restore(at: number) {
     const r = this.data;
     // After a restart even previously connected seats must authenticate again.
-    for (const m of r.members)
-      if (m && !m.until) m.until = Math.min(Date.now(), at) + keepSeat;
+    for (const m of r.members) if (m) {
+      m.identity ??= m.account ?? points.digest('web/'+points.uid());
+      if (!m.until) m.until = Math.min(Date.now(), at) + keepSeat;
+    }
     this.alarm();
   }
   private sync() {
     const r = this.data;
+    if (tables.get(r.code)!==this) return;
     snapshot(r);
     const due = [
       r.expires,
@@ -94,12 +107,15 @@ class Table {
       status: m ? (m.until ? "離線" : "玩家") : r.game ? "電腦" : "空位",
     }));
     for (const [seat, ws] of this.sockets) {
+      const self=r.members[seat]!;
+      const blocked=seats.filter(i=>r.members[i] && points.blocked(self.identity,r.members[i]!.identity));
       send(ws, {
         state: {
           code: r.code,
           quick: r.quick,
           seat,
           host: r.host,
+          ...(blocked.length?{blocked}:{}),
           roster,
           deadline: r.deadline,
           game: r.game ? view(r.game, seat) : undefined,
@@ -117,8 +133,27 @@ class Table {
       used.push(c);
       return c;
     });
-    r.game = start(chars, undefined, undefined, randomInt(4));
+    const first=start(chars, undefined, undefined, randomInt(4));
+    if (!this.charge(first.round)) return;
+    r.game=first;
     this.schedule();
+  }
+  // 換莊時只計入連線中的真人。回桌以同一筆預留和莊次核對是否已收費。
+  private charge(round:number) {
+    try {
+      points.atomic(()=>{
+        for(const [i,socket] of this.sockets) {
+          const m=this.data.members[i];
+          if(m?.account && m.hold && !m.until && socket.readyState===WebSocket.OPEN)
+            points.deal(m.account,m.hold,round);
+        }
+      })
+      return true;
+    }catch(e){
+      for (const socket of this.sockets.values()) send(socket,{error:points.reason(e)});
+      this.clear();
+      return false;
+    }
   }
   private schedule(reset = true) {
     const r = this.data,
@@ -139,16 +174,26 @@ class Table {
     );
     r.auto = cpu ? Date.now() + 650 : 0;
     r.expires = Date.now() + (finished(g) ? 300000 : 1800000);
+    for (const m of r.members) if(m?.account && m.hold) {
+      if(finished(g)) {points.release(m.account,m.hold); m.hold=undefined}
+      else points.refreshHold(m.account,m.hold);
+    }
   }
   join(ws: WebSocket, kind: string, msg: Extract<RequestMsg, { op: "hello" }>) {
     const r = this.data,
       now = Date.now();
+    const account=appSockets.has(ws)||msg.appSession!==undefined ? points.identify(msg.appSession):undefined;
+    const visitor=typeof msg.visitor==='string' && /^[a-f0-9-]{36}$/.test(msg.visitor)?msg.visitor:points.uid();
     let i: number;
     if (kind === "resume") {
       i = r.members.findIndex(
         (m) => m && m.token === msg.token && (!m.until || m.until > now),
       );
       if (i < 0) return fail(ws, "座位保留時間已結束");
+      const m=r.members[i]!;
+      if(m.account!==account) return fail(ws,"請使用原帳號回桌");
+      if(account && m.hold && r.game && r.game.stage!=="end")
+        points.atomic(()=>points.deal(account,m.hold!,r.game!.round));
       this.sockets.get(i)?.close(4001, "reconnected");
       r.members[i]!.until = 0;
     } else {
@@ -156,7 +201,11 @@ class Table {
         return fail(ws, "牌局已開始或房間不可加入");
       i = r.members.indexOf(null);
       if (i < 0) return fail(ws, "房間已滿");
-      r.members[i] = { char: msg.char, token: randomUUID(), until: 0 };
+      if(account && r.members.some(m=>m?.account===account)) return fail(ws,"同一帳號不能重複入桌");
+      const hold=account?points.uid():undefined;
+      if(account && hold) points.atomic(()=>points.reserve(account,hold));
+      r.members[i] = { char: msg.char, token: randomUUID(), until: 0, hold, account,
+        identity:account??points.digest('web/'+visitor), agreed:msg.rules===true };
     }
     this.sockets.set(i, ws);
     ws.once("close", () => {
@@ -177,6 +226,34 @@ class Table {
   private message(i: number, ws: WebSocket, m: RequestMsg) {
     const r = this.data,
       member = r.members[i]!;
+    if(m.op==='chat'){
+      const text=typeof m.text==='string'?m.text.trim():'';
+      if(!member.agreed && m.rules!==true || points.muted(member.identity)) return send(ws,{error:"請先同意聊天規範，或確認發言是否受限。"});
+      member.agreed=true;
+      if(!/[^\s\p{C}\p{M}]/u.test(text) || /[\p{Cc}\p{Cs}\u202a-\u202e\u2066-\u2069]/u.test(text) || Array.from(text).length>200)
+        return send(ws,{error:"請輸入 1 至 200 字的有效訊息。"});
+      const now=Date.now();
+      member.recent=(member.recent??[]).filter(t=>now-t<1000);
+      if(member.recent.length>=2) return send(ws,{error:"每秒最多傳送兩則訊息。"});
+      member.recent.push(now);
+      if(points.sensitive(text))return send(ws,{error:"訊息含敏感字，請修改後再送出。"});
+      const chat={id:randomUUID(),seat:i,char:member.char,text};
+      this.chat.push(chat);
+      if(this.chat.length>100)this.chat.shift();
+      for(const [pos,socket] of this.sockets){
+        if(!points.blocked(r.members[pos]!.identity,member.identity)) send(socket,{chat});
+      }
+      return;
+    }
+    if(m.op==='moderate'){
+      const target=Number.isInteger(m.seat)?r.members[m.seat]:null;
+      const message=this.chat.find(c=>c.id===m.id && c.seat===m.seat);
+      if(!target || (m.id!==undefined && !message)) return send(ws,{error:"該玩家或訊息已離開牌桌。"});
+      points.moderate(member.identity,target.identity,m.action,message?'chat':'player',message?.text??'');
+      if(m.action==='report')return send(ws,{error:"已受理檢舉。"});
+      this.sync();
+      return;
+    }
     if (m.op === "leave") {
       this.sockets.delete(i);
       ws.close(1000, "left");
@@ -202,6 +279,9 @@ class Table {
   }
   private remove(i: number) {
     const r = this.data;
+    const member=r.members[i];
+    if(member?.account && member.hold)points.release(member.account,member.hold);
+    this.chat=this.chat.filter(c=>c.seat!==i);
     r.members[i] = null;
     if (r.members.every((m) => !m)) {
       this.clear();
@@ -213,6 +293,7 @@ class Table {
   }
   private clear() {
     clearTimeout(this.timer);
+    for(const m of this.data.members) if(m?.account && m.hold)points.release(m.account,m.hold);
     tables.delete(this.data.code);
     snapshot(this.data, true);
     for (const ws of this.sockets.values()) ws.close(4000, "room ended");
@@ -233,10 +314,12 @@ class Table {
     if (g && (timeout || (r.auto && now >= r.auto))) {
       const prev = g.version;
       if (g.stage === "end" && timeout && !finished(g)) {
-        r.game = start(
+        const next = start(
           g.players.map((p) => p.char),
           g,
         );
+        if(!this.charge(next.round))return;
+        r.game=next;
       } else
         for (const i of seats) {
           if (g.version !== prev) break;
@@ -303,11 +386,12 @@ function enter(ws: WebSocket, path: string, msg: RequestMsg) {
 }
 
 const server = createServer((req, res) => {
+  if(req.url?.startsWith('/mobile/')) {void mobile(req,res);return;}
   if (req.url?.split("?")[0] !== "/health") return res.writeHead(404).end();
   res
     .writeHead(200, {
       "Content-Type": "application/json",
-      "Access-Control-Allow-Origin": site,
+      "Access-Control-Allow-Origin": req.headers.origin===points.appOrigin ? points.appOrigin : site,
       "Cache-Control": "no-store",
     })
     .end(JSON.stringify({ ok: true, game: "sifang-mahjong" }));
@@ -332,12 +416,13 @@ server.on("upgrade", (req, socket, head) => {
   const path = req.url ?? "";
   const origin = req.headers.origin;
   if (
-    (production && origin !== site) ||
+    (production && origin !== site && origin!==points.appOrigin) ||
     !/^\/(new|quick|(join|resume)\/\d{6})$/.test(path) ||
     wss.clients.size >= 512
   )
     return socket.end("HTTP/1.1 403 Forbidden\r\nConnection: close\r\n\r\n");
   wss.handleUpgrade(req, socket, head, (ws) => {
+    if(origin===points.appOrigin)appSockets.add(ws);
     let handle: ((m: RequestMsg) => void) | void;
     const timeout = setTimeout(() => ws.terminate(), 10000);
     ws.on("close", () => clearTimeout(timeout));
@@ -359,10 +444,17 @@ server.on("upgrade", (req, socket, head) => {
       } catch {
         return fail(ws, "訊息格式錯誤");
       }
-      if (handle) handle(msg);
-      else {
-        clearTimeout(timeout);
-        handle = enter(ws, path, msg);
+      try{
+        if (handle) handle(msg);
+        else {
+          clearTimeout(timeout);
+          if(msg.op==="hello" && !path.startsWith("/resume/") && (appSockets.has(ws)||msg.appSession!==undefined))
+            points.requireValid(points.wallet(points.identify(msg.appSession)).available>=400,"麻將至少需要 400 點才能入桌。");
+          handle = enter(ws, path, msg);
+        }
+      }catch(e){
+        if(handle)send(ws,{error:points.reason(e)});
+        else fail(ws,points.reason(e));
       }
     });
   });
@@ -384,6 +476,6 @@ if (roomDir) {
   }
 }
 const port = Number(process.env.PORT || 8787);
-server.listen(port, "0.0.0.0", () =>
+server.listen(port, points.sandbox?"127.0.0.1":"0.0.0.0", () =>
   console.log("Sifang listening on port", port),
 );

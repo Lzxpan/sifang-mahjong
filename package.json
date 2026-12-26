@@ -11,7 +11,7 @@
     "simulate": "tsx test/simulate.ts",
     "test:network": "tsx test/network.ts",
     "offline": "node scripts/bundle.mjs",
-    "build:server": "esbuild server/index.ts --bundle --minify --platform=node --target=node20 --outfile=server/build/sifang.cjs"
+    "build:server": "esbuild server/index.ts --bundle --minify --platform=node --target=node24 --outfile=server/build/sifang.cjs"
   },
   "dependencies": {
     "lucide-react": "^1.94.0",

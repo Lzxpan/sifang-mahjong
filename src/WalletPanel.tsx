@@ -1,0 +1,124 @@
+import { useEffect,useState,type ReactNode } from 'react'
+import { createPortal } from 'react-dom'
+import { connectHost, native, request, inApp, testing, fixture, account, restorePrefs, rememberPrefs, type Wallet } from './account'
+import './wallet.css'
+
+const name='四方好局'
+const brand=import.meta.env.BASE_URL+'icon-512.png'
+function amount(n:number){return n.toLocaleString('en-US')+' 點'}
+function errorText(e:unknown){return e instanceof Error?e.message:'操作失敗，請稍後再試。'}
+
+// 驗證前不啟動遊戲。測試版本只連本機，正式版使用原生 Google 帳號。
+export function AccountGate({children}:{children:ReactNode}){
+  const [ready,setReady]=useState(false),[signed,sign]=useState(false)
+  const [busy,work]=useState(false),[error,notice]=useState('')
+  function initialize(){connectHost().then(()=>{setReady(true);notice('')}).catch(e=>notice(errorText(e)))}
+  useEffect(()=>{
+    if(!inApp)return
+    initialize()
+    const out=()=>{sign(false);notice('請重新登入。')}
+    window.addEventListener('account-out',out)
+    return ()=>window.removeEventListener('account-out',out)
+  },[])
+  async function login(){
+    if(!ready){initialize();return}
+    work(true);notice('')
+    try{
+      const info=testing?await request('test-login',{fixture}):await request('login',{
+        token:(await native('login',{nonce:(await request('nonce')).nonce})).token})
+      await restorePrefs()
+      if(sessionStorage.getItem('owner')!==info.account){
+        for(const key of ['mist-banqi.room.v1','sifang-seat','mist-entered'])sessionStorage.removeItem(key)
+        sessionStorage.setItem('owner',info.account)
+      }
+      // 電腦桌不存局面。程式曾被關閉時，先結清這台裝置上次未退桌的預留額度。
+      const slot='sifang-local-'+info.account
+      const previous=localStorage.getItem(slot)
+      if(previous){
+        await request('solo',{id:previous,close:true})
+        localStorage.removeItem(slot)
+        rememberPrefs()
+      }
+      sign(true)
+    }catch(e){notice(errorText(e))}finally{work(false)}
+  }
+  if(!inApp || signed)return children
+  return <section className="game-account gate" style={{backgroundImage:'linear-gradient(90deg,#061726ef,#0a1a26d9), url('+brand+')'}}>
+    <div className="wallet-card"><img src={brand} alt=""/><div><h1>{name}</h1>
+    <p>首次登入贈送 5,000 點　·　入桌預留 400 點，每莊 100 點</p>
+    <button className="google-entry" disabled={busy||!ready&&!error} onClick={login}>{busy?'登入中…':!ready?(error?'重新連線':'準備中…'):testing?'進入本機測試局':'使用 Google 帳戶登入'}</button>
+    <p role="status">{error|| (testing?'測試版 · 點數和正式帳戶分開':'使用 Google 帳號識別玩家，點數分遊戲保存。')}</p></div></div>
+  </section>
+}
+
+export function WalletPanel({lobby}:{lobby:boolean}){
+  const [info,update]=useState<Wallet>(), [visible,show]=useState(false),[message,notify]=useState('')
+  const [busy,work]=useState(false),[retry,setRetry]=useState<{run:()=>void}>()
+  const [confirmDelete,confirmRemoval]=useState(false)
+  async function run(task:()=>Promise<void>){
+    work(true);notify('')
+    try{await task()}catch(e){notify(errorText(e))}finally{work(false)}
+  }
+  useEffect(()=>{
+    if(!inApp)return
+    const change=(e:Event)=>update((e as CustomEvent).detail)
+    const issue=(e:Event)=>{
+      const d=(e as CustomEvent).detail
+      notify(d.message);setRetry(d.retry?{run:d.retry}:undefined);show(true)
+    }
+    window.addEventListener('account-change',change)
+    window.addEventListener('account-error',issue)
+    return ()=>{window.removeEventListener('account-change',change);window.removeEventListener('account-error',issue)}
+  },[])
+  useEffect(()=>{
+    if(!inApp || !lobby)return
+    const refresh=()=>{void request('status').catch(()=>{})}
+    refresh()
+    window.addEventListener('focus',refresh)
+    return ()=>window.removeEventListener('focus',refresh)
+  },[lobby])
+  if(!inApp)return null
+  async function watch(){
+    const {ticket}=await request('ticket')
+    const before=(await request('status')).balance
+    const ad=await native('ad',{ticket})
+    if(ad.state!=='earned'){notify('未完成獎勵條件，未加點。');return}
+    if(testing)await request('test-ad',{ticket})
+    for(let i=0;i<6;i++){
+      const after=await request('status')
+      if(after.balance>=before+1000){notify('已領取 1,000 點');return}
+      await new Promise(r=>setTimeout(r,1800))
+    }
+    notify('獎勵核對中，稍後請重新查看餘額。')
+  }
+  async function exit(remove=false){
+    if(remove){
+      if(testing)throw Error('本機測試帳號不使用 Google 刪除流程。')
+      const {token}=await native('login',{nonce:(await request('nonce')).nonce})
+      await request('delete',{token})
+      await restorePrefs(true)
+      localStorage.removeItem('sifang-local-'+account)
+    }else await request('logout')
+    await native('logout')
+    location.reload()
+  }
+  const close=()=>{show(false);notify('');confirmRemoval(false);setRetry(undefined)}
+  return createPortal(<>
+    {lobby && <button className="coin-entry" onClick={()=>{show(true);void run(async()=>{await request('status')})}}><b>點</b>{info?amount(info.available):'查看點數'}</button>}
+    {visible && <div className="game-account" role="dialog" aria-label="我的點數"><div className="wallet-sheet">
+      <header><strong>{name}　{info?amount(info.available):'我的點數'}</strong><button disabled={busy} onClick={close}>關閉</button></header>
+      {confirmDelete?<><p>刪除後無法取回本遊戲帳號、剩餘點數及交易紀錄。另一款遊戲及 Google 帳號不受影響。</p>
+        <button disabled={busy} onClick={()=>void run(()=>exit(true))}>以 Google 確認並永久刪除</button>
+        <button disabled={busy} onClick={()=>confirmRemoval(false)}>取消</button></>:<>
+        <p>{info?.held?'本桌另預留 '+amount(info.held)+'。':''}入桌預留 400 點，實際參與每莊扣 100 點，連莊不重扣。</p>
+        {retry && <button disabled={busy} onClick={()=>{close();retry.run()}}>重試開局</button>}
+        {lobby && <><button className="gold-action" disabled={busy} onClick={()=>void run(watch)}>完成獎勵廣告，領取 1,000 點</button>
+        <button disabled={busy||!info?.daily} onClick={()=>void run(async()=>{await request('daily');notify('已補足最低開局點數。')})}>每日免費補到 400 點</button>
+        <footer><button disabled={busy} onClick={()=>void run(async()=>{await native('privacy')})}>廣告隱私</button>
+        <button disabled={busy} onClick={()=>void run(()=>exit())}>登出</button>
+        {!testing&&<button disabled={busy} onClick={()=>confirmRemoval(true)}>刪除帳號</button>}</footer></>}
+        {!lobby&&<p>需要補點時請回到大廳。</p>}</>}
+        <p role="status">{message||(busy?'處理中…':'')}</p>
+      </div></div>}
+    </>,document.body)
+}

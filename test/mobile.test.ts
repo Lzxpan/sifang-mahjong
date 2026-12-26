@@ -1,0 +1,61 @@
+import {test} from 'node:test'
+import assert from 'node:assert/strict'
+import {generateKeyPairSync,sign} from 'node:crypto'
+import {createServer} from 'node:http'
+import {once} from 'node:events'
+process.env.NODE_ENV='production'
+process.env.GAME_DATA=':memory:'
+const w=await import('../server/wallet')
+const {mobile}=await import('../server/mobile')
+
+// 只在回送位址使用臨時測試金鑰。測試簽章驗證、帳號綁定及重送，不連 Google 或正式廣告服務。
+test('Google 登入與刪除對象、獎勵簽章、重送及開發入口隔離',async t=>{
+  const real=globalThis.fetch
+  const google=generateKeyPairSync('rsa',{modulusLength:2048})
+  const ad=generateKeyPairSync('ec',{namedCurve:'prime256v1'})
+  const server=createServer((req,res)=>{void mobile(req,res)})
+  server.listen(0,'127.0.0.1')
+  await once(server,'listening')
+  t.after(()=>{globalThis.fetch=real;server.close()})
+  globalThis.fetch=async url=>{
+    if(String(url)==='https://www.googleapis.com/oauth2/v3/certs')
+      return Response.json({keys:[{kid:'k',...google.publicKey.export({format:'jwk'})}]})
+    if(String(url)==='https://www.gstatic.com/admob/reward/verifier-keys.json')
+      return Response.json({keys:[{keyId:17,pem:ad.publicKey.export({type:'spki',format:'pem'})}]})
+    throw Error('非預期對外請求')
+  }
+  const addr=server.address()
+  assert.ok(addr && typeof addr!=='string')
+  const url='http://127.0.0.1:'+addr.port+'/mobile/'
+  const post=async(route:string,data={},session='',expected=200)=>{
+    const res=await real(url+route,{method:'POST',headers:{Origin:w.appOrigin,'Content-Type':'application/json',...(session?{Authorization:'Bearer '+session}:{})},body:JSON.stringify(data)})
+    assert.equal(res.status,expected,route)
+    return await res.json() as {nonce:string,session:string,ticket:string,balance:number,deleted:boolean}
+  }
+  const as64=(o:object)=>Buffer.from(JSON.stringify(o)).toString('base64url')
+  const issue=async(sub:string,aud=w.googleClient)=>{
+    const {nonce}=await post('nonce')
+    const iat=Math.floor(Date.now()/1000)
+    const msg=as64({alg:'RS256',kid:'k'})+'.'+as64({sub,aud,iat,exp:iat+600,nonce,iss:'https://accounts.google.com'})
+    return msg+'.'+sign('RSA-SHA256',Buffer.from(msg),google.privateKey).toString('base64url')
+  }
+  await post('test-login',{fixture:'fake'},'',401)
+  await post('login',{token:await issue('U','different')},'',400)
+  const token=await issue('U')
+  const {session,balance}=await post('login',{token})
+  assert.equal(balance,5000)
+  await post('login',{token},'',400)
+  await post('delete',{token:await issue('Other')},session,400)
+  const {ticket}=await post('ticket',{},session)
+  await post('test-ad',{ticket},session,400)
+  const query='ad_network=1&ad_unit='+w.rewardUnit+'&custom_data='+ticket+'&reward_amount=1000&reward_item=%E9%BB%9E%E6%95%B8&timestamp='+Date.now()+'&transaction_id=local-check'
+  const callback=(q:string)=>url+'ssv?'+q+'&signature='+sign('sha256',Buffer.from(q),ad.privateKey).toString('base64url')+'&key_id=17'
+  const correct=callback(query)
+  assert.equal((await real(callback(query.replace(w.rewardUnit,'other')))).status,400)
+  assert.equal((await real(correct.replace('1000&','1001&'))).status,400)
+  assert.equal((await post('status',{},session)).balance,5000)
+  for(let i=0;i<2;i++)assert.equal((await real(correct)).status,200)
+  assert.equal((await post('status',{},session)).balance,6000)
+  assert.ok((await post('delete',{token:await issue('U')},session)).deleted)
+  await post('status',{},session,401)
+})

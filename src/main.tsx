@@ -33,6 +33,9 @@ import {
   type Prefs,
 } from "./media";
 import { Tile, skinVars } from "./Tile";
+import { WalletPanel,AccountGate } from './WalletPanel'
+import { inApp,inviteUrl,rememberPrefs } from './account'
+import { TableChat } from './TableChat'
 import { usePlay } from "./play";
 import { ShortcutHelp, useShortcut } from "./shortcut";
 import Board, { useTimer } from "./Board";
@@ -77,7 +80,7 @@ function App() {
   const {
     game: g,
     room,
-    actStart,
+    lines,sendChat,moderate,actStart,
     local,
     online,
     leave,
@@ -87,6 +90,7 @@ function App() {
     setNotice,
     connecting,
   } = usePlay();
+  const chat=room ? <TableChat key={room.code} room={room} lines={lines} send={sendChat} moderate={moderate}/> : null
   const sec = useTimer(!g && room ? room.deadline : 0);
   const played = useRef("");
   const patch = (values: Partial<Prefs>) =>
@@ -102,6 +106,7 @@ function App() {
       localStorage.setItem("sifang-results", JSON.stringify(stats));
     } catch {}
   }, [stats]);
+  useEffect(()=>rememberPrefs(),[p,stats]);
   useEffect(() => {
     if (!tip) return;
     const t = setTimeout(() => notify(""), 2600);
@@ -127,6 +132,7 @@ function App() {
   useEffect(() => {
     function key(e: KeyboardEvent) {
       if (e.key === "Escape") {
+        if(page || g)e.preventDefault();
         if (page) back();
         else if (g) open("設定");
       }
@@ -521,8 +527,10 @@ function App() {
       onKeyDown={unlock}
       className={p.big ? "big" : ""}
     >
+      <WalletPanel lobby={!g && !room && !page && !connecting && !notice}/>
       {g ? (
         <Board
+          chat={chat}
           g={g}
           p={p}
           room={room}
@@ -544,7 +552,7 @@ function App() {
           style={{ backgroundImage: "url(" + asset("art/lobby.webp") + ")" }}
         >
           <h1 className="sr">四方好局</h1>
-          {shortcut.visible && (
+          {!inApp && shortcut.visible && (
             <button className="shortcut" onClick={shortcut.install}>
               <Download aria-hidden="true" />
               加到桌面
@@ -606,6 +614,7 @@ function App() {
       {room && !g && (
         <div className="shade">
           <article className="panel waiting">
+            {chat}
             <h2>{room.quick ? "快速配對" : "好友房　" + room.code}</h2>
             <div className="totals">
               {room.roster.map((s, i) => (
@@ -629,8 +638,7 @@ function App() {
                   onClick={async () => {
                     try {
                       await navigator.clipboard.writeText(
-                        location.origin +
-                          location.pathname +
+                        inviteUrl() +
                           "?room=" +
                           room.code,
                       );
@@ -715,6 +723,6 @@ function App() {
     </main>
   );
 }
-createRoot(document.getElementById("root")!).render(<App />);
-if (import.meta.env.PROD && "serviceWorker" in navigator)
+createRoot(document.getElementById("root")!).render(<AccountGate><App /></AccountGate>);
+if (!inApp && import.meta.env.PROD && "serviceWorker" in navigator)
   void navigator.serviceWorker.register(import.meta.env.BASE_URL + "sw.js");

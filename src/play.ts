@@ -11,8 +11,13 @@ import {
   view,
 } from "./game";
 import type { RequestMsg, ResponseMsg, RoomView } from "./wire";
+import { base, identity, inApp, solo, consent, accountProblem, account, request, rememberPrefs } from './account'
+import type { Line } from './wire'
 import { asset } from "./media";
 export function usePlay() {
+  const [lines, setLines] = useState<Line[]>([])
+  const localId=useRef('')
+  const pending=useRef(false)
   const [room, setRoom] = useState<RoomView>();
   const [game, setGame] = useState<View>();
   const [notice, setNotice] = useState("");
@@ -24,7 +29,11 @@ export function usePlay() {
     clock = useRef(0);
   const attempt = useRef(0);
   const send = (data: RequestMsg) => {
-    if (ws.current?.readyState === 1) ws.current.send(JSON.stringify(data));
+    const json=JSON.stringify(data)
+    if(new TextEncoder().encode(json).length>1024){setNotice('訊息太長，請縮短後再送出。');return false}
+    if(ws.current?.readyState!==1)return false
+    ws.current.send(json)
+    return true
   };
   function leave() {
     attempt.current++;
@@ -36,26 +45,64 @@ export function usePlay() {
     try {
       sessionStorage.removeItem("sifang-seat");
     } catch {}
+    if(inApp && localId.current){
+      const id=localId.current
+      localId.current=''
+      const release=async()=>{
+        await solo(id,1,true)
+        const slot='sifang-local-'+account
+        if(localStorage.getItem(slot)===id){localStorage.removeItem(slot);rememberPrefs()}
+      }
+      void release().catch(e=>accountProblem(e,()=>{void release().catch(accountProblemOnly)}))
+    }
+    setLines([])
     cpu.current = null;
     setGame(undefined);
     setRoom(undefined);
     setConnecting("");
   }
-  function local(chars: number[], level: number) {
+  function accountProblemOnly(e:unknown){accountProblem(e)}
+  async function local(chars: number[], level: number, id = inApp ? crypto.randomUUID() : "") {
+    if(pending.current)return
     leave();
+    if(inApp){
+      pending.current=true
+      try{
+        localStorage.setItem('sifang-local-'+account,id)
+        rememberPrefs()
+        await solo(id)
+        localId.current=id
+      }
+      catch(e){accountProblem(e,()=>{void local(chars,level,id)});return}
+      finally{pending.current=false}
+    }
     depth.current = level;
     cpu.current = start(chars);
     setGame(view(cpu.current, 0));
   }
-  function next() {
-    if (!cpu.current) return;
+  async function next() {
+    if (!cpu.current || pending.current || cpu.current.stage!=='end') return;
     const g = cpu.current;
-    cpu.current = start(
-      g.players.map((p) => p.char),
-      g,
-    );
+    const proposed=start(g.players.map(p=>p.char),g)
+    if(inApp && proposed.round!==g.round){
+      pending.current=true
+      try{await solo(localId.current,proposed.round)}
+      catch(e){accountProblem(e,next);return}
+      finally{pending.current=false}
+    }
+    if(cpu.current!==g)return
+    cpu.current=proposed
     setGame(view(cpu.current, 0));
   }
+  // 電腦桌可能因連莊超過半小時，開著遊戲時延續未使用的預留額。
+  useEffect(()=>{
+    if(!inApp)return
+    const timer=setInterval(()=>{
+      const id=localId.current
+      if(id)void request('solo',{id,keep:true}).catch(()=>{})
+    },300000)
+    return ()=>clearInterval(timer)
+  },[])
   function act(move: Move) {
     if (!game) return;
     if (cpu.current) {
@@ -105,7 +152,7 @@ export function usePlay() {
       }, 1800);
       return true;
     }
-    let url = import.meta.env.VITE_WS_URL as string | undefined;
+    let url = base ? base.replace(/^http/,'ws') : import.meta.env.VITE_WS_URL as string | undefined;
     if (
       !url &&
       !window.localFiles &&
@@ -162,18 +209,24 @@ export function usePlay() {
       if (!alive) socket.close();
     }, 8500);
     socket.onopen = () => {
-      if (n === attempt.current) send({ op: "hello", char, token });
+      if (n === attempt.current) send({ op: "hello", char, token, ...identity() });
     };
     socket.onmessage = (e) => {
       if (n !== attempt.current) return;
       const packet = JSON.parse(e.data) as ResponseMsg;
       if (packet.error) setNotice(packet.error);
+      if (packet.chat) {
+        const item=packet.chat
+        setLines(prev=>prev.some(m=>m.id===item.id)?prev:[...prev,item].slice(-100))
+      }
       if (packet.token) key = packet.token;
       if (packet.state) {
         clearTimeout(clock.current);
         alive = true;
         code = packet.state.code;
         setConnecting("");
+        const next=packet.state
+        setLines(prev=>prev.filter(m=>!next.blocked?.includes(m.seat) && next.roster[m.seat]?.status!=='空位'))
         setRoom(packet.state);
         setGame(packet.state.game);
         try {
@@ -225,6 +278,9 @@ export function usePlay() {
     };
   }, []);
   return {
+    lines,
+    sendChat:(text:string)=>consent() && send({op:'chat',text,rules:true}),
+    moderate:(seat:number,action:'block'|'unblock'|'report',id?:string)=>send({op:'moderate',seat,action,id}),
     actStart: () => send({ op: "start" }),
     game,
     room,

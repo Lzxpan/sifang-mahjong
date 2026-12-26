@@ -25,6 +25,7 @@ export function useTimer(deadline: number) {
   return deadline ? Math.max(0, Math.ceil((deadline - now) / 1000)) : 0;
 }
 type Props = {
+  chat: import('react').ReactNode;
   g: View;
   p: Prefs;
   room?: RoomView;
@@ -36,6 +37,7 @@ type Props = {
   caption: string;
 };
 export default function Board({
+  chat,
   g,
   p,
   room,
@@ -96,6 +98,7 @@ export default function Board({
       }
     >
       <div className="controls">
+        {chat}
         <button aria-label="音效" onClick={mute}>
           {p.muted ? <VolumeX /> : <Volume2 />}
         </button>
