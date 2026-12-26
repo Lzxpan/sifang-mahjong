@@ -7,6 +7,7 @@ export let base=''
 export let session=''
 export let account=''
 export let testing=false
+export let demo=false
 export let fixture=''
 export let balance=0
 const waiting=new Map<number,(reply:Reply)=>void>()
@@ -30,7 +31,7 @@ export function native(op:string,value:Record<string,string>={}):Promise<Reply>{
   })
 }
 export type Wallet={balance:number;available:number;held:number;free:number;saved:number;nextDayInMs:number;minimum:number}
-type Packet=Wallet & {account:string;session:string;ticket:string;nonce:string;error?:string}
+type Packet=Wallet & {account:string;session:string;ticket:string;nonce:string;error?:string;demo?:boolean}
 export async function connectHost(){
   const config=await native('config')
   base=config.base
@@ -50,7 +51,7 @@ export async function request(path:string,payload:object={}):Promise<Packet>{
   }catch{throw Error('無法連上點數服務，請確認網路後再試。')}
   if(status===401){session='';window.dispatchEvent(new Event('account-out'))}
   if(result.error||status!==200)throw Error(result.error||'服務暫時無法使用。')
-  if(result.session){session=result.session;account=result.account}
+  if(result.session){session=result.session;account=result.account;demo=result.demo===true}
   if(typeof result.available==='number'){
     balance=result.available
     window.dispatchEvent(new CustomEvent('account-change',{detail:result}))

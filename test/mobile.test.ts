@@ -1,6 +1,6 @@
 import {test} from 'node:test'
 import assert from 'node:assert/strict'
-import {generateKeyPairSync,sign} from 'node:crypto'
+import {generateKeyPairSync,randomBytes,sign} from 'node:crypto'
 import {createServer} from 'node:http'
 import {once} from 'node:events'
 process.env.NODE_ENV='production'
@@ -44,6 +44,32 @@ test('Google 登入與刪除對象、獎勵簽章、重送及開發入口隔離'
   const token=await issue('U')
   const {session,balance}=await post('login',{token})
   assert.equal(balance,5000)
+  // 兩種登入即使名稱相同也不可共用點數或互刪。未設定、錯碼、停用都應拒絕。
+  const code=randomBytes(16).toString('hex')
+  const previous=process.env.GAME_DEMO_HASH
+  t.after(()=>{if(previous===undefined)delete process.env.GAME_DEMO_HASH;else process.env.GAME_DEMO_HASH=previous})
+  delete process.env.GAME_DEMO_HASH
+  await post('demo-login',{code},'',400)
+  process.env.GAME_DEMO_HASH=w.digest('code/'+code)
+  await post('demo-login',{code:randomBytes(16).toString('hex')},'',400)
+  await post('demo-login',{code:[]},'',400)
+  const demo=await post('demo-login',{code:code.toUpperCase()})
+  assert.equal(demo.balance,5000)
+  assert.notEqual(w.identify(demo.session),w.identify(session))
+  assert.notEqual(w.identify(demo.session),w.identify(w.login('shared').session))
+  const id=randomBytes(16).toString('hex')
+  for(let n=0;n<2;n++)assert.equal((await post('solo',{id,round:1},demo.session)).balance,4900)
+  await post('solo',{id,close:true},demo.session)
+  assert.equal((await post('demo-login',{code})).balance,4900)
+  await post('demo-delete',{code},session,400)
+  await post('delete',{token:await issue('U')},demo.session,400)
+  await post('demo-delete',{code:''},demo.session,400)
+  assert.ok((await post('demo-delete',{code},demo.session)).deleted)
+  await post('status',{},demo.session,401)
+  assert.equal((await post('demo-login',{code})).balance,5000)
+  delete process.env.GAME_DEMO_HASH
+  await post('demo-login',{code},'',400)
+  assert.equal((await post('status',{},session)).balance,5000)
   await post('login',{token},'',400)
   await post('delete',{token:await issue('Other')},session,400)
   const {ticket}=await post('ticket',{},session)

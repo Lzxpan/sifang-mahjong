@@ -1,6 +1,6 @@
 import { useEffect,useState,type ReactNode } from 'react'
 import { createPortal } from 'react-dom'
-import { connectHost, native, request, inApp, testing, fixture, account, restorePrefs, rememberPrefs, type Wallet } from './account'
+import { connectHost, native, request, inApp, testing, demo, fixture, account, restorePrefs, rememberPrefs, type Wallet } from './account'
 import './wallet.css'
 
 const name='四方好局'
@@ -8,9 +8,10 @@ const brand=import.meta.env.BASE_URL+'icon-512.png'
 function amount(n:number){return n.toLocaleString('en-US')+' 點'}
 function errorText(e:unknown){return e instanceof Error?e.message:'操作失敗，請稍後再試。'}
 
-// 驗證前不啟動遊戲。測試版本只連本機，正式版使用原生 Google 帳號。
+// 示範存取碼只送往所屬遊戲的主機，驗證成功後清空，不寫入玩家設定。
 export function AccountGate({children}:{children:ReactNode}){
   const [ready,setReady]=useState(false),[signed,sign]=useState(false)
+  const [useCode,setUseCode]=useState(false),[code,setCode]=useState('')
   const [busy,work]=useState(false),[error,notice]=useState('')
   function initialize(){connectHost().then(()=>{setReady(true);notice('')}).catch(e=>notice(errorText(e)))}
   useEffect(()=>{
@@ -24,8 +25,9 @@ export function AccountGate({children}:{children:ReactNode}){
     if(!ready){initialize();return}
     work(true);notice('')
     try{
-      const info=testing?await request('test-login',{fixture}):await request('login',{
+      const info=useCode?await request('demo-login',{code}):testing?await request('test-login',{fixture}):await request('login',{
         token:(await native('login',{nonce:(await request('nonce')).nonce})).token})
+      setCode('');setUseCode(false)
       await restorePrefs()
       if(sessionStorage.getItem('owner')!==info.account){
         for(const key of ['mist-banqi.room.v1','sifang-seat','mist-entered'])sessionStorage.removeItem(key)
@@ -45,10 +47,18 @@ export function AccountGate({children}:{children:ReactNode}){
   if(!inApp || signed)return children
   return <section className="game-account gate" style={{backgroundImage:'linear-gradient(90deg,#061726ef,#0a1a26d9), url('+brand+')'}}>
     <div className="wallet-card"><img src={brand} alt=""/><div><h1>{name}</h1>
+    {useCode?<form autoComplete="off" onSubmit={e=>{e.preventDefault();if(!busy)void login()}}>
+      <p>示範帳號由審查人員共用，請勿輸入個人資料。</p>
+      <input className="demo-code" type="password" aria-label="示範存取碼" placeholder="示範存取碼" required
+        autoComplete="off" disabled={busy} value={code} onChange={e=>setCode(e.target.value)}/>
+      <button disabled={busy||!code.trim()} type="submit">{busy?'登入中…':'確認登入'}</button>
+      <button type="button" disabled={busy} onClick={()=>{setCode('');notice('');setUseCode(false)}}>返回</button>
+    </form>:<>
     <p>首次登入贈送 5,000 點。隔天起，每天另補足 500 點免費點數。</p>
     <button className="google-entry" disabled={busy||!ready&&!error} onClick={login}>{busy?'登入中…':!ready?(error?'重新連線':'準備中…'):testing?'進入本機測試局':'使用 Google 帳戶登入'}</button>
     <button disabled={busy} onClick={()=>void native('policy').catch(e=>notice(errorText(e)))}>隱私權政策</button>
-    <p role="status">{error|| (testing?'測試版 · 點數和正式帳戶分開':'使用 Google 帳號識別玩家，點數分遊戲保存。')}</p>
+    {!testing&&ready&&<button disabled={busy} onClick={()=>{notice('');setUseCode(true)}}>示範登入</button>}</>}
+    <p role="status">{error|| (useCode?'':testing?'測試版 · 點數和正式帳戶分開':'使用 Google 帳號識別玩家，點數分遊戲保存。')}</p>
     <small>請留意遊戲時間，避免沉迷。不得利用本遊戲賭博或從事違法行為。</small></div></div>
   </section>
 }
@@ -57,6 +67,7 @@ export function WalletPanel({lobby}:{lobby:boolean}){
   const [info,update]=useState<Wallet>(), [visible,show]=useState(false),[message,notify]=useState('')
   const [busy,work]=useState(false),[retry,setRetry]=useState<{run:()=>void}>()
   const [confirmDelete,confirmRemoval]=useState(false)
+  const [deleteCode,setDeleteCode]=useState('')
   async function run(task:()=>Promise<void>){
     work(true);notify('')
     try{await task()}catch(e){notify(errorText(e))}finally{work(false)}
@@ -104,15 +115,18 @@ export function WalletPanel({lobby}:{lobby:boolean}){
   async function exit(remove=false){
     if(remove){
       if(testing)throw Error('本機測試帳號不使用 Google 刪除流程。')
-      const {token}=await native('login',{nonce:(await request('nonce')).nonce})
-      await request('delete',{token})
+      if(demo)await request('demo-delete',{code:deleteCode})
+      else {
+        const {token}=await native('login',{nonce:(await request('nonce')).nonce})
+        await request('delete',{token})
+      }
       await restorePrefs(true)
       localStorage.removeItem('sifang-local-'+account)
     }else await request('logout')
-    await native('logout')
+    if(!demo)await native('logout')
     location.reload()
   }
-  const close=()=>{show(false);notify('');confirmRemoval(false);setRetry(undefined)}
+  const close=()=>{show(false);notify('');confirmRemoval(false);setDeleteCode('');setRetry(undefined)}
   return createPortal(<>
     {lobby && !visible && <div className="lobby-wallet">
       <button className="coin-entry" disabled={busy} onClick={()=>{show(true);void run(async()=>{await request('status')})}}><b aria-hidden="true">點</b>{info?amount(info.available):'查看點數'}</button>
@@ -124,8 +138,10 @@ export function WalletPanel({lobby}:{lobby:boolean}){
     {visible && <div className="game-account" role="dialog" aria-label="我的點數"><div className="wallet-sheet">
       <header><strong>{name}　{info?amount(info.available):'我的點數'}</strong><button disabled={busy} onClick={close}>關閉</button></header>
       {confirmDelete?<><p>刪除後無法取回本遊戲帳號、剩餘點數及交易紀錄。另一款遊戲及 Google 帳號不受影響。</p>
-        <button disabled={busy} onClick={()=>void run(()=>exit(true))}>以 Google 確認並永久刪除</button>
-        <button disabled={busy} onClick={()=>confirmRemoval(false)}>取消</button></>:<>
+        {demo&&<input className="demo-code" type="password" autoComplete="off" aria-label="再次輸入示範存取碼" placeholder="再次輸入示範存取碼"
+          disabled={busy} value={deleteCode} onChange={e=>setDeleteCode(e.target.value)}/>}
+        <button disabled={busy||demo&&!deleteCode.trim()} onClick={()=>void run(()=>exit(true))}>{demo?'永久刪除示範帳號':'以 Google 確認並永久刪除'}</button>
+        <button disabled={busy} onClick={()=>{confirmRemoval(false);setDeleteCode('')}}>取消</button></>:<>
         {info && <p>免費點數 {amount(info.free)}　保留點數 {amount(info.saved)}<br/>
           首次登入隔天起，每天補到 500 點，先用免費點數。<br/>
           首次贈點和廣告獎勵都會保留，可累加。</p>}

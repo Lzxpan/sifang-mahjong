@@ -8,6 +8,7 @@
 .game-account p{font-size:inherit;color:#dde6e5;margin:12px 0;white-space:normal}
 .game-account button,.coin-entry{display:inline-flex;align-items:center;justify-content:center;width:auto;min-height:36px;height:auto;padding:7px 14px;border:1px solid #f6cc7c80;border-radius:12px;background:#1f3341;color:#ffedc1;font:600 15px/1.38 system-ui;cursor:pointer;margin:3px;white-space:normal}
 .game-account .google-entry{background:white;color:#1f1f1f;border-radius:26px;padding:12px 22px;font-weight:500}
+.game-account .demo-code{display:block;box-sizing:border-box;width:100%;padding:9px 12px;margin:6px 0;border:1px solid #dcb568;border-radius:10px;background:#fff;color:#182535;font:16px system-ui}
 .game-account button:disabled{opacity:.55}
 .wallet-sheet header,.wallet-sheet footer{display:flex;justify-content:space-between;align-items:center;gap:6px;flex-wrap:wrap}
 .wallet-sheet strong{font-size:1.25em;color:#f8d795}

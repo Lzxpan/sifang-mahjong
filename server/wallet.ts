@@ -97,9 +97,9 @@ function change(user:string,event:string,delta:number) {
   db.prepare('INSERT INTO journal(user,event,delta,after_balance,at,held) VALUES(?,?,?,?,?,?)').run(user,event,delta,before.balance+delta,time,before.held)
 }
 // 同一 Google 帳號只在首次建立時發點。帳號及交易各自限制在單一遊戲內。
-export function login(subject:string) {
+export function login(subject:string, provider:'google'|'demo'='google') {
   return atomic(()=>{
-    const user=digest('google/'+subject), session=uid()
+    const user=digest(provider+'/'+subject), session=uid()
     if (db.prepare('INSERT OR IGNORE INTO accounts(user,balance,day) VALUES(?,0,?)').run(user,day(now())).changes)
       change(user,'welcome',5000)
     db.prepare('DELETE FROM sessions WHERE expires<=?').run(now())
@@ -115,8 +115,8 @@ export function identify(token:unknown) {
   return user
 }
 export function logout(token:string) { db.prepare('DELETE FROM sessions WHERE token=?').run(digest(token)) }
-export function erase(subject:string) {
-  const user=digest('google/'+subject)
+export function erase(subject:string, provider:'google'|'demo'='google') {
+  const user=digest(provider+'/'+subject)
   atomic(()=>{
     requireValid(!db.prepare('SELECT 1 FROM holds WHERE user=? AND expires>?').get(user,now()),'請先結束牌局再刪除帳號。')
     db.prepare('DELETE FROM blocks WHERE owner=? OR target=?').run(user,user)

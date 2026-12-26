@@ -1,5 +1,5 @@
 import type {IncomingMessage, ServerResponse} from 'node:http'
-import {createPublicKey,verify} from 'node:crypto'
+import {createPublicKey,timingSafeEqual,verify} from 'node:crypto'
 import * as w from './wallet'
 
 // 僅接受本遊戲的公開廣告單元編號或完整識別碼，兩種寫法都要驗簽。
@@ -37,6 +37,15 @@ async function google(token:string) {
     typeof p.sub==='string' && p.sub.length>0 && p.exp*1000>Date.now() && p.iat*1000<=Date.now()+60000 &&
     (nonces.get(p.nonce)??0)>Date.now() && nonces.delete(p.nonce),'登入已失效，請重新登入。')
   return p.sub as string
+}
+
+// 2026-12-26 Steve Peng。審查人員以專用碼登入固定的示範帳號，不能指定其他玩家。
+// 只接受本遊戲的隨機碼。主機未設定雜湊值或核對失敗時拒絕，成功後沿用一般點數規則。
+function verifyDemo(code:unknown) {
+  const expected=process.env.GAME_DEMO_HASH || ''
+  const value=typeof code==='string'?code.trim().toLowerCase():''
+  w.requireValid(/^[a-f0-9]{64}$/.test(expected) && /^[a-f0-9]{32}$/.test(value) &&
+    timingSafeEqual(Buffer.from(expected,'hex'),Buffer.from(w.digest('code/'+value),'hex')),'示範存取碼無效，請重新輸入。')
 }
 
 // 依 Google 的 URI.getQuery() 範例處理中文「點數」。不更動欄位順序、分隔符或領獎編號。
@@ -110,6 +119,14 @@ export async function mobile(req:IncomingMessage,res:ServerResponse){
     const json=(value:unknown)=>res.end(JSON.stringify(value))
     if(route==='nonce') return json({nonce:nonce()})
     if(route==='login') return json(w.login(await google(body.token)))
+    if(route==='demo-login' || route==='demo-delete') {
+      verifyDemo(body.code)
+      if(route==='demo-login') return json({...w.login('shared','demo'),demo:true})
+      const active=w.identify(req.headers.authorization?.replace(/^Bearer /,''))
+      w.requireValid(active===w.digest('demo/shared'),'請先登入示範帳號。')
+      w.erase('shared','demo')
+      return json({deleted:true})
+    }
     if(route==='delete') {
       const subject=await google(body.token)
       if(origin===w.appOrigin || req.headers.authorization) {
