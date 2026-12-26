@@ -13,7 +13,7 @@ export const rewardUnit = '6535542501'
 export const title = '四方好局'
 export const uid = () => randomBytes(24).toString('base64url')
 export const digest = (value: string) => createHash('sha256').update(game + '/' + value).digest('hex')
-const dir = process.env.GAME_DATA || (sandbox ? 'runtime/sandbox' : 'runtime/accounts')
+export const dir = process.env.GAME_DATA || (sandbox ? 'runtime/sandbox' : 'runtime/accounts')
 if (dir !== ':memory:') mkdirSync(dir, { recursive: true, mode: 0o700 })
 const db = new DatabaseSync(dir === ':memory:' ? dir : join(dir,game + '.sqlite'))
 db.exec(`PRAGMA busy_timeout=3000; PRAGMA journal_mode=WAL; PRAGMA foreign_keys=ON;
@@ -87,6 +87,15 @@ export function wallet(user:string, time=now()) {
 }
 function booked(user:string,event:string) {
   return !!db.prepare('SELECT 1 FROM journal WHERE user=? AND event=?').get(user,event)
+}
+// 2026-12-26 Steve Peng。歷程只讀取既有交易，不能用 wallet() 查詢，以免觸發跨日補點。
+export function soloPaid(user:string,id:string,round:number) {
+  return booked(user,'round/solo/'+id+'/'+round)
+}
+export function pointLog(user:string,from:number,until:number,before:number) {
+  return db.prepare(`SELECT rowid AS id,at,event,delta,after_balance FROM journal
+    WHERE user=? AND at>=? AND at<? AND rowid<? ORDER BY rowid DESC LIMIT 51`)
+    .all(user,from,until,before)
 }
 function change(user:string,event:string,delta:number) {
   const time=now()

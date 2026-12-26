@@ -1,4 +1,5 @@
 import * as points from "./wallet";
+import { record } from "./history";
 import { mobile } from "./mobile";
 import type { Line } from "../src/wire";
 import { randomInt, randomUUID } from "node:crypto";
@@ -27,6 +28,7 @@ interface Seat {
   account?: string;
   identity: string;
   hold?: string;
+  historyId?: string;
   recent?: number[];
   agreed?: boolean;
   char: number;
@@ -136,7 +138,31 @@ class Table {
     const first=start(chars, undefined, undefined, randomInt(4));
     if (!this.charge(first.round)) return;
     r.game=first;
+    this.dealt();
     this.schedule();
+  }
+  // 以座位原本的預留編號對照扣點。牌局結束釋放預留後，仍用同一編號供本人查詢。
+  private trace(i:number,phase:string|null,detail:string){
+    const r=this.data,m=r.members[i],g=r.game;
+    if(!m || !g) return;
+    m.historyId ??= m.hold ?? points.uid();
+    const label='第 '+g.round+' 莊'+(g.streak?'，連莊 '+g.streak+' 次':'');
+    record(m.identity,m.historyId,phase===null?null:g.round+'/'+g.streak+'/'+phase,
+      r.quick?'快速配對':'好友桌',label+'，'+detail);
+  }
+  private dealt(){
+    for(const [i,s] of this.sockets)if(s.readyState===WebSocket.OPEN)
+      this.trace(i,'start','開局'+(this.data.game!.dealer===i?'，擔任莊家':''));
+  }
+  private settled(){
+    const g=this.data.game!,result=g.result;
+    if(!result)return;
+    for(const i of seats){
+      const m=this.data.members[i];
+      if(!m || m.until)continue;
+      const what=result.win===-1?'流局':result.win===i?(result.from===i?'自摸':'胡牌'):result.from===i?'放銃':'未胡牌';
+      this.trace(i,'end',what+'，本局得分 '+result.delta[i]+'，累計 '+g.players[i].score);
+    }
   }
   // 換莊時只計入連線中的真人。回桌以同一筆預留和莊次核對是否已收費。
   private charge(round:number) {
@@ -196,6 +222,7 @@ class Table {
         points.atomic(()=>points.deal(account,m.hold!,r.game!.round));
       this.sockets.get(i)?.close(4001, "reconnected");
       r.members[i]!.until = 0;
+      if(r.game) this.trace(i,null,'重新連線');
     } else {
       if (r.game || r.quick !== (kind === "quick"))
         return fail(ws, "牌局已開始或房間不可加入");
@@ -212,6 +239,7 @@ class Table {
       if (this.sockets.get(i) !== ws) return;
       this.sockets.delete(i);
       r.members[i]!.until = Date.now() + keepSeat;
+      if(r.game && !finished(r.game)) this.trace(i,null,'連線中斷');
       if (r.game) this.schedule(false);
       this.sync();
     });
@@ -273,6 +301,8 @@ class Table {
       if (m.version !== version || !play(r.game, i, m.move, m.version))
         return send(ws, { error: "牌局已更新，請重新選牌" });
       member.lastId = m.id;
+      this.trace(i,null,'本人操作「'+m.move.kind+'」');
+      this.settled();
       this.schedule(version !== r.game.version);
     } else return;
     this.sync();
@@ -280,6 +310,7 @@ class Table {
   private remove(i: number) {
     const r = this.data;
     const member=r.members[i];
+    if(member && r.game && !finished(r.game))this.trace(i,null,member.until?'斷線後座位到期':'主動離桌');
     if(member?.account && member.hold)points.release(member.account,member.hold);
     this.chat=this.chat.filter(c=>c.seat!==i);
     r.members[i] = null;
@@ -320,6 +351,7 @@ class Table {
         );
         if(!this.charge(next.round))return;
         r.game=next;
+        this.dealt();
       } else
         for (const i of seats) {
           if (g.version !== prev) break;
@@ -334,7 +366,10 @@ class Table {
                       (a) => a.kind === "打" && a.tile === g.drawn,
                     ) ?? v.actions.find((a) => a.kind === "打")!)
                   : { kind: "過" as const };
-            play(g, i, move);
+            if(play(g, i, move)){
+              if(m && !m.until)this.trace(i,null,'逾時代打「'+move.kind+'」');
+              this.settled();
+            }
           }
         }
       this.schedule(r.game!.version !== prev);

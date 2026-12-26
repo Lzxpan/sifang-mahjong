@@ -1,6 +1,7 @@
 import type {IncomingMessage, ServerResponse} from 'node:http'
 import {createPublicKey,timingSafeEqual,verify} from 'node:crypto'
 import * as w from './wallet'
+import { history, paidStart, recordSolo } from './history'
 
 // 僅接受本遊戲的公開廣告單元編號或完整識別碼，兩種寫法都要驗簽。
 export const fullUnit='ca-app-pub-5238757056245848/'+w.rewardUnit
@@ -89,21 +90,123 @@ function management() {
   <script async src="https://accounts.google.com/gsi/client" onload="init()"></script></html>`
 }
 
+// 舊版 Android 經外部瀏覽器查詢。Google 驗證只核發十分鐘的唯讀憑證，不建立帳號或補點。
+const readers=new Map<string,{user:string,until:number}>()
+const limits=new Map<string,{count:number,until:number}>()
+setInterval(()=>{
+  for(const list of [readers,limits])for(const [key,value] of list)if(value.until<=Date.now())list.delete(key)
+},60000).unref()
+
+async function readHistory(route:string,origin:string|undefined,auth:string,b:Record<string,unknown>){
+  let user:string, access:string|undefined
+  const web=auth.startsWith('Visitor ')
+  if(web){
+    const visitor=auth.slice(8)
+    w.requireValid(origin!==w.appOrigin && /^[a-f0-9]{8}-[a-f0-9]{4}-4[a-f0-9]{3}-[89ab][a-f0-9]{3}-[a-f0-9]{12}$/.test(visitor),'請使用原本遊玩的瀏覽器。')
+    user=w.digest('web/'+visitor)
+  }else if(route==='history' && origin===w.site && !auth && typeof b.token==='string'){
+    user=w.digest('google/'+await google(b.token))
+    w.requireValid(readers.size<4096,'請稍後再試。')
+    access=w.uid()
+    readers.set(w.digest(access),{user,until:Date.now()+600000})
+  }else if(route==='history' && origin===w.site && auth.startsWith('Reader ')){
+    const reader=readers.get(w.digest(auth.slice(7)))
+    w.requireValid(reader && reader.until>Date.now(),'請重新登入。')
+    user=reader.user
+  }else {
+    w.requireValid(auth.startsWith('Bearer '),'請重新登入。')
+    user=w.identify(auth.slice(7))
+  }
+  const now=Date.now()
+  let rate=limits.get(user)
+  if(!rate || rate.until<=now){
+    w.requireValid(limits.size<10000,'請稍後再試。')
+    rate={count:0,until:now+60000}
+    limits.set(user,rate)
+  }
+  w.requireValid(++rate.count<=120,'查詢或回報過於頻繁，請稍後再試。')
+  if(route==='history-solo'){
+    recordSolo(user,!web,b)
+    return {saved:true}
+  }
+  return {...history(user,!web,b),access}
+}
+
+function historyPage(){
+  return `<!doctype html><html lang="zh-Hant"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+  <meta name="referrer" content="no-referrer"><title>${w.title}｜個人遊戲歷程</title>
+  <style>body{max-width:44em;margin:auto;padding:1rem;background:#101e29;color:#f6f1dc;font:16px/1.7 system-ui}
+  h1,button{color:#ffe0a0}h1{font-size:1.38em}button,input{font:inherit;background:#213748;border:1px solid #b79a65;border-radius:8px;padding:.4em;color:#ffe0a0}
+  li{border-top:1px solid #51616c;padding:.7em 0;white-space:pre-line}ul{padding:0;list-style:none}button:disabled{opacity:.5}
+  @media print{button,#signin,#query{display:none}body{background:white;color:black}}</style>
+  <h1>${w.title}｜Android 個人遊戲歷程</h1>
+  <p>請使用玩這款遊戲的 Google 帳號登入。可查詢最近 37 天的紀錄，依台灣時間顯示。查詢不會開局、補點或扣點。舊版未回報的勝負請以裝置上的戰績為準。</p>
+  <div id="signin"></div><div id="query" hidden>
+  <label>日期 <input type="date" id="date"></label> <button id="play">對局歷程</button> <button id="cost">點數紀錄</button>
+  <button id="print">列印已載入的紀錄</button> <button id="exit">結束查詢</button></div>
+  <p role="status" id="msg">正在載入 Google 登入。</p><ul id="list"></ul><button id="more" hidden>載入更早的紀錄</button>
+  <script>
+  const el=id=>document.getElementById(id)
+  let access='',next=null,points=false,day='',busy=false
+  function clear(){access='';el('list').replaceChildren();el('query').hidden=el('more').hidden=true}
+  window.addEventListener('pagehide',clear)
+  el('exit').onclick=()=>{clear();location.reload()}
+  el('print').onclick=()=>window.print()
+  el('play').onclick=()=>load(false)
+  el('cost').onclick=()=>load(true)
+  el('date').onchange=()=>load(points)
+  el('more').onclick=()=>load(points,next)
+  async function load(cost,before,token){
+    if(busy)return
+    busy=true
+    if(!before){points=cost;day=el('date').value;el('list').replaceChildren()}
+    el('more').hidden=true;el('msg').textContent='正在查詢…'
+    document.querySelectorAll('#query input,#play,#cost').forEach(b=>b.disabled=true)
+    try{
+      const res=await fetch('/mobile/history',{method:'POST',cache:'no-store',headers:{'Content-Type':'application/json',...(access?{Authorization:'Reader '+access}:{})},body:JSON.stringify({token,date:day,points,before})})
+      const data=await res.json()
+      if(!res.ok)throw Error(data.error)
+      if(data.access)access=data.access
+      el('signin').hidden=true;el('query').hidden=false
+      for(const r of data.rows){
+        const item=document.createElement('li')
+        item.textContent=new Date(r.at).toLocaleString('zh-TW',{timeZone:'Asia/Taipei',hour12:false})+'　'+r.mode+'　'+r.detail+(r.ref?'　對局 '+r.ref:'')
+        el('list').append(item)
+      }
+      next=data.next;el('more').hidden=!next
+      el('msg').textContent=(cost?'點數紀錄':'對局歷程')+'　已載入 '+el('list').children.length+' 筆。'
+    }catch{el('msg').textContent='無法讀取，請重新整理並登入後再試。'}
+    finally{busy=false;document.querySelectorAll('#query input,#play,#cost').forEach(b=>b.disabled=false)}
+  }
+  function init(){
+    google.accounts.id.initialize({client_id:'${w.googleClient}',nonce:'${nonce()}',callback:r=>load(false,undefined,r.credential)})
+    google.accounts.id.renderButton(el('signin'),{theme:'outline'})
+    el('msg').textContent='請勿把登入資料交給他人。查完請按「結束查詢」。'
+  }</script><script async src="https://accounts.google.com/gsi/client" onload="init()" onerror="el('msg').textContent='無法載入 Google 登入，請使用新版遊戲內的個人遊戲歷程。'"></script></html>`
+}
+
 export async function mobile(req:IncomingMessage,res:ServerResponse){
   const url=req.url||'', route=url.split('?')[0].slice('/mobile/'.length)
   const origin=req.headers.origin
+  const personal=route==='history' || route==='history-solo'
   res.setHeader('Cache-Control','no-store')
   res.setHeader('X-Content-Type-Options','nosniff')
   res.setHeader('X-Frame-Options','DENY')
   res.setHeader('Content-Type','application/json; charset=utf-8')
   try{
     if(origin){
-      w.requireValid(origin===w.appOrigin || origin===w.site || (w.sandbox && /^http:\/\/(127\.0\.0\.1|localhost):\d+$/.test(origin)),'不支援的來源。')
+      const web=personal && origin==='https://lzxpan.github.io'
+      w.requireValid(web || origin===w.appOrigin || origin===w.site || (w.sandbox && /^http:\/\/(127\.0\.0\.1|localhost):\d+$/.test(origin)),'不支援的來源。')
+      res.setHeader('Vary','Origin')
       res.setHeader('Access-Control-Allow-Origin',origin)
       res.setHeader('Access-Control-Allow-Headers','Content-Type,Authorization')
       res.setHeader('Access-Control-Allow-Methods','POST,GET,OPTIONS')
     }
     if(req.method==='OPTIONS') return res.writeHead(204).end()
+    if(req.method==='GET' && route==='history') {
+      res.setHeader('Content-Type','text/html; charset=utf-8')
+      return res.end(historyPage())
+    }
     if(req.method==='GET' && route==='account') {
       res.setHeader('Content-Type','text/html; charset=utf-8')
       return res.end(management())
@@ -117,6 +220,10 @@ export async function mobile(req:IncomingMessage,res:ServerResponse){
     for await (const chunk of req){raw+=chunk;w.requireValid(raw.length<=12000,'資料過長。')}
     const body=JSON.parse(raw||'{}')
     const json=(value:unknown)=>res.end(JSON.stringify(value))
+    if(personal) {
+      w.requireValid(body && typeof body==='object' && !Array.isArray(body),'請求格式錯誤。')
+      return json(await readHistory(route,origin,req.headers.authorization||'',body))
+    }
     if(route==='nonce') return json({nonce:nonce()})
     if(route==='login') return json(w.login(await google(body.token)))
     if(route==='demo-login' || route==='demo-delete') {
@@ -159,6 +266,7 @@ export async function mobile(req:IncomingMessage,res:ServerResponse){
             w.deal(user,id,body.round)
           }
         })
+        if(!body.close && !body.keep) paidStart(user,id,body.round)
         break
       }
       default:return res.writeHead(404).end('{}')

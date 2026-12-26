@@ -33,7 +33,7 @@ import {
   type Prefs,
 } from "./media";
 import { Tile, skinVars } from "./Tile";
-import { WalletPanel,AccountGate } from './WalletPanel'
+import { WalletPanel,AccountGate,HistoryButton } from './WalletPanel'
 import { inApp,inviteUrl,rememberPrefs } from './account'
 import { TableChat } from './TableChat'
 import { usePlay } from "./play";
@@ -466,6 +466,7 @@ function App() {
               ))}
             </div>
             <p>統計這台裝置已結算的牌局。</p>
+            {!g && !inApp && !window.localFiles && <HistoryButton/>}
           </>
         );
       case "遊戲規則":

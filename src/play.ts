@@ -14,6 +14,7 @@ import type { RequestMsg, ResponseMsg, RoomView } from "./wire";
 import { base, identity, inApp, solo, consent, accountProblem, account, request, rememberPrefs } from './account'
 import type { Line } from './wire'
 import { asset } from "./media";
+import { reportSolo } from "./personal";
 export function usePlay() {
   const [lines, setLines] = useState<Line[]>([])
   const localId=useRef('')
@@ -45,6 +46,9 @@ export function usePlay() {
     try {
       sessionStorage.removeItem("sifang-seat");
     } catch {}
+    if(localId.current && cpu.current && !cpu.current.result)
+      reportSolo({id:localId.current,phase:'leave',round:cpu.current.round,streak:cpu.current.streak})
+    if(!inApp)localId.current=''
     if(inApp && localId.current){
       const id=localId.current
       localId.current=''
@@ -62,7 +66,7 @@ export function usePlay() {
     setConnecting("");
   }
   function accountProblemOnly(e:unknown){accountProblem(e)}
-  async function local(chars: number[], level: number, id = inApp ? crypto.randomUUID() : "") {
+  async function local(chars: number[], level: number, id = inApp ? crypto.randomUUID() : crypto.randomUUID?.() ?? '') {
     if(pending.current)return
     leave();
     if(inApp){
@@ -78,6 +82,10 @@ export function usePlay() {
     }
     depth.current = level;
     cpu.current = start(chars);
+    if(!inApp){
+      localId.current=id
+      reportSolo({id,round:1,streak:0,phase:'start'})
+    }
     setGame(view(cpu.current, 0));
   }
   async function next() {
@@ -92,6 +100,8 @@ export function usePlay() {
     }
     if(cpu.current!==g)return
     cpu.current=proposed
+    if(!inApp || proposed.round===g.round)
+      reportSolo({id:localId.current,round:proposed.round,streak:proposed.streak,phase:'start'})
     setGame(view(cpu.current, 0));
   }
   // 電腦桌可能因連莊超過半小時，開著遊戲時延續未使用的預留額。
@@ -103,11 +113,19 @@ export function usePlay() {
     },300000)
     return ()=>clearInterval(timer)
   },[])
+  // 只在本機牌局完成時回報本人的結算，胡牌、放銃與流局不變更點數。
+  function showLocal(g:Game){
+    const result=g.result
+    if(result)reportSolo({id:localId.current,round:g.round,streak:g.streak,phase:'end',
+      outcome:result.win===-1?'流局':result.win===0?(result.from===0?'自摸':'胡牌'):result.from===0?'放銃':'未胡牌',
+      delta:result.delta[0]})
+    setGame(view(g,0))
+  }
   function act(move: Move) {
     if (!game) return;
     if (cpu.current) {
       if (play(cpu.current, 0, move, game.version))
-        setGame(view(cpu.current, 0));
+        showLocal(cpu.current);
     } else
       send({
         op: "play",
@@ -125,7 +143,7 @@ export function usePlay() {
       () => {
         if (cpu.current !== g) return;
         play(g, i, bot(view(g, i), depth.current));
-        setGame(view(g, 0));
+        showLocal(g);
       },
       game.stage === "turn" ? 780 : 430,
     );

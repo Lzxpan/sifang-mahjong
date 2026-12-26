@@ -44,6 +44,21 @@ test('Google 登入與刪除對象、獎勵簽章、重送及開發入口隔離'
   const token=await issue('U')
   const {session,balance}=await post('login',{token})
   assert.equal(balance,5000)
+  // 從舊版政策頁進入的 Google 查詢只允許閱讀，不發放點數也不能當作遊戲登入憑證。
+  const readOnly=async(path:string,payload:object,auth='')=>real(url+path,{method:'POST',headers:{
+    Origin:w.site,'Content-Type':'application/json',Authorization:auth},body:JSON.stringify(payload)})
+  const credential=await issue('U')
+  const view=await readOnly('history',{token:credential,points:true})
+  assert.equal(view.status,200)
+  const data=await view.json() as {access:string;rows:{detail:string}[]}
+  assert.equal(data.rows.length,1)
+  assert.match(data.rows[0].detail,/首次贈點/)
+  assert.equal((await readOnly('history',{token:credential})).status,400)
+  assert.equal((await readOnly('history',{},'Reader '+data.access)).status,200)
+  assert.equal((await readOnly('status',{},'Bearer '+data.access)).status,401)
+  assert.equal((await readOnly('history-solo',{},'Reader '+data.access)).status,401)
+  const unused=await readOnly('history',{token:await issue('NoAccount'),points:true})
+  assert.deepEqual((await unused.json() as {rows:unknown[]}).rows,[])
   // 兩種登入即使名稱相同也不可共用點數或互刪。未設定、錯碼、停用都應拒絕。
   const code=randomBytes(16).toString('hex')
   const previous=process.env.GAME_DEMO_HASH

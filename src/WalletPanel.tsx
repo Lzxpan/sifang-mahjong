@@ -3,11 +3,70 @@ import rating15 from './tw-rating-15.jpg?inline'
 import { createPortal } from 'react-dom'
 import { connectHost, native, request, inApp, testing, demo, fixture, account, restorePrefs, rememberPrefs, type Wallet } from './account'
 import './wallet.css'
+import { clearPending, getHistory, syncHistory, type LogRow } from './personal'
 
 const name='四方好局'
 const brand=import.meta.env.BASE_URL+'icon-512.png'
 function amount(n:number){return n.toLocaleString('en-US')+' 點'}
 function errorText(e:unknown){return e instanceof Error?e.message:'操作失敗，請稍後再試。'}
+
+// 只有玩家主動查詢才開啟對話框；不在棋盤、牌桌或網路同步流程載入歷程。
+export function HistoryButton(){
+  const [open,show]=useState(false)
+  return <>
+    <button className="personal-link" type="button" onClick={()=>show(true)}>個人遊戲歷程</button>
+    {open&&createPortal(<HistoryReader close={()=>show(false)}/>,document.body)}
+  </>
+}
+
+function HistoryReader({close}:{close:()=>void}){
+  const reader=useRef<HTMLDialogElement>(null)
+  const [rows,setRows]=useState<LogRow[]>([]),[next,more]=useState<number|null>(null)
+  const [day,date]=useState(''),[points,cost]=useState(false),[loading,busy]=useState(false)
+  const [message,status]=useState('')
+  async function read(value:string,ledger:boolean,before?:number){
+    busy(true)
+    if(!before){setRows([]);more(null)}
+    date(value);cost(ledger);status('正在查詢…')
+    try{
+      const data=await getHistory(value,ledger,before)
+      setRows(old=>before?[...old,...data.rows]:data.rows)
+      more(data.next)
+      status((!data.rows.length&&!before?'查無這段時間的紀錄。':'')+(data.pending?'還有電腦對戰紀錄等候傳送，請稍後再查。':''))
+    }catch(e){status(e instanceof TypeError?'無法連線，請確認網路後再查詢。':errorText(e))}
+    finally{busy(false)}
+  }
+  useEffect(()=>{
+    const dialog=reader.current!
+    const back=(e:KeyboardEvent)=>{
+      if(e.key==='Escape'){
+        e.preventDefault()
+        e.stopImmediatePropagation()
+        dialog.close()
+      }
+    }
+    dialog.showModal()
+    document.addEventListener('keydown',back,true)
+    void read('',false)
+    return ()=>document.removeEventListener('keydown',back,true)
+  },[])
+  return <dialog className="personal-history" ref={reader} aria-label="個人遊戲歷程" onClose={close}>
+    <header><strong>個人遊戲歷程</strong><button type="button" onClick={()=>reader.current?.close()}>關閉歷程</button></header>
+    <section>
+      <p>最近 37 天，依台灣時間顯示。{inApp?'對局編號可用來核對扣點。':'僅限這個瀏覽器的訪客紀錄。清除網站資料後將無法再查詢。'}</p>
+      <div><label>日期 <input type="date" value={day} disabled={loading} onChange={e=>void read(e.target.value,points)}/></label>
+      {day&&<button disabled={loading} onClick={()=>void read('',points)}>全部日期</button>}
+      <button disabled={loading} aria-pressed={!points} onClick={()=>void read(day,false)}>對局歷程</button>
+      {inApp&&<button disabled={loading} aria-pressed={points} onClick={()=>void read(day,true)}>點數紀錄</button>}</div>
+      <ol>{rows.map((row,i)=><li key={i}>
+        <small>{new Date(row.at).toLocaleString('zh-TW',{timeZone:'Asia/Taipei',hour12:false})}　{row.mode}</small>
+        <div>{row.detail}</div>{row.ref&&<small>對局 {row.ref}</small>}
+      </li>)}</ol>
+      <p role="status">{message}</p>
+      {next&&<button disabled={loading} onClick={()=>void read(day,points,next)}>載入更早的紀錄</button>}
+    </section>
+  </dialog>
+}
 
 // 只在玩家開啟時載入安裝包內的條款。Android 返回鍵先關閉條款，不離開帳號頁。
 function TermsButton({busy}:{busy:boolean}){
@@ -37,6 +96,12 @@ function TermsButton({busy}:{busy:boolean}){
 
 // 示範存取碼只送往所屬遊戲的主機，驗證成功後清空，不寫入玩家設定。
 export function AccountGate({children}:{children:ReactNode}){
+  useEffect(()=>{
+    void syncHistory()
+    const resume=()=>{void syncHistory()}
+    window.addEventListener('online',resume)
+    return ()=>window.removeEventListener('online',resume)
+  },[])
   const [ready,setReady]=useState(false),[signed,sign]=useState(false)
   const [useCode,setUseCode]=useState(false),[code,setCode]=useState('')
   const [busy,work]=useState(false),[error,notice]=useState('')
@@ -69,6 +134,7 @@ export function AccountGate({children}:{children:ReactNode}){
         rememberPrefs()
       }
       sign(true)
+      void syncHistory()
     }catch(e){notice(errorText(e))}finally{work(false)}
   }
   if(!inApp || signed)return children
@@ -159,6 +225,7 @@ export function WalletPanel({lobby}:{lobby:boolean}){
         const {token}=await native('login',{nonce:(await request('nonce')).nonce})
         await request('delete',{token})
       }
+      clearPending()
       await restorePrefs(true)
       localStorage.removeItem('sifang-local-'+account)
     }else await request('logout')
@@ -190,6 +257,7 @@ export function WalletPanel({lobby}:{lobby:boolean}){
         <footer><button disabled={busy} onClick={()=>void run(async()=>{await native('privacy')})}>廣告隱私</button>
         <button disabled={busy} onClick={()=>void run(async()=>{await native('policy')})}>隱私權政策</button>
         <TermsButton busy={busy}/>
+        <HistoryButton/>
         <button disabled={busy} onClick={()=>void run(()=>exit())}>登出</button>
         {!testing&&<button disabled={busy} onClick={()=>confirmRemoval(true)}>刪除帳號</button>}</footer></>}
         {!lobby&&<p>需要補點時，請回到首頁按「看完廣告領取 1,000 點」。</p>}</>}
