@@ -38,17 +38,30 @@ export async function connectHost(){
   testing=config.debug
   fixture=config.fixture??''
 }
+// 2026-12-30 Steve Peng。休眠時平台攔下 POST 預檢。首次或閒置後只重試匿名 GET，收到遊戲主機的 204 才送出原操作。
+let readyUntil=0
+async function wakeHost(){
+  for(let attempt=0;attempt<4;attempt++){
+    if(attempt)await new Promise(resolve=>setTimeout(resolve,1200))
+    const response=await fetch(base+'/mobile/ready',{credentials:'omit',cache:'no-store',
+      signal:AbortSignal.timeout(4000)}).catch(()=>null)
+    if(response?.status===204)return
+  }
+  throw Error('主機尚未就緒。')
+}
 export async function request(path:string,payload:object={}):Promise<Packet>{
   if(!base)throw Error('請重新開啟遊戲。')
   let result:Packet
   let status=0
   try{
+    if(Date.now()>=readyUntil)await wakeHost()
     const response=await fetch(base+'/mobile/'+path,{method:'POST',cache:'no-store',credentials:'omit',
       headers:{'Content-Type':'application/json',...(session?{Authorization:'Bearer '+session}:{})},
       body:JSON.stringify(payload),signal:AbortSignal.timeout(16000)})
     status=response.status
     result=await response.json()
-  }catch{throw Error('無法連上點數服務，請確認網路後再試。')}
+    readyUntil=Date.now()+60000
+  }catch{readyUntil=0;throw Error('無法連上點數服務，請確認網路後再試。')}
   if(status===401){session='';window.dispatchEvent(new Event('account-out'))}
   if(result.error||status!==200)throw Error(result.error||'服務暫時無法使用。')
   if(result.session){session=result.session;account=result.account;demo=result.demo===true}

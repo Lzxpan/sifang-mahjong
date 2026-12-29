@@ -8,6 +8,34 @@ process.env.GAME_DATA=':memory:'
 const w=await import('../server/wallet')
 const {mobile,fullUnit}=await import('../server/mobile')
 
+test('休眠時只重試匿名查詢，點數操作送出後未收到回覆也不重送',async t=>{
+  const bridge={onmessage:(_event:MessageEvent<string>)=>{},postMessage(message:string){
+    bridge.onmessage(new MessageEvent('message',{data:JSON.stringify({id:JSON.parse(message).id,base:'https://game.invalid'})}))
+  }}
+  const original=Object.getOwnPropertyDescriptor(globalThis,'window')
+  Object.defineProperty(globalThis,'window',{configurable:true,value:{GameHost:bridge}})
+  t.after(()=>{if(original)Object.defineProperty(globalThis,'window',original);else Reflect.deleteProperty(globalThis,'window')})
+  const client=await import('../src/account')
+  await client.connectHost()
+  const calls:string[]=[]
+  t.mock.method(globalThis,'fetch',async (url:string,init:RequestInit)=>{
+    const path=new URL(url).pathname
+    calls.push(path)
+    if(path==='/mobile/ready'){
+      assert.equal(init.body,undefined)
+      assert.equal(init.headers,undefined)
+      assert.equal(init.credentials,'omit')
+      if(calls.length===1)return new Response('<html>Waking up</html>')
+      return new Response(null,{status:204})
+    }
+    if(path==='/mobile/nonce')return Response.json({nonce:'ok'})
+    throw Error('回覆遺失')
+  })
+  assert.equal((await client.request('nonce')).nonce,'ok')
+  await assert.rejects(client.request('solo',{id:'one'}),/無法連上點數服務/)
+  assert.deepEqual(calls,['/mobile/ready','/mobile/ready','/mobile/nonce','/mobile/solo'])
+})
+
 // 只在回送位址使用臨時測試金鑰。測試簽章驗證、帳號綁定及重送，不連 Google 或正式廣告服務。
 test('Google 登入與刪除對象、獎勵簽章、重送及開發入口隔離',async t=>{
   const real=globalThis.fetch
@@ -27,6 +55,11 @@ test('Google 登入與刪除對象、獎勵簽章、重送及開發入口隔離'
   const addr=server.address()
   assert.ok(addr && typeof addr!=='string')
   const url='http://127.0.0.1:'+addr.port+'/mobile/'
+  const ready=await real(url+'ready',{headers:{Origin:w.appOrigin}})
+  assert.equal(ready.status,204)
+  assert.equal(ready.headers.get('access-control-allow-origin'),w.appOrigin)
+  assert.equal(ready.headers.get('cache-control'),'no-store')
+  assert.equal((await real(url+'ready',{headers:{Origin:'https://example.invalid'}})).status,400)
   const post=async(route:string,data={},session='',expected=200)=>{
     const res=await real(url+route,{method:'POST',headers:{Origin:w.appOrigin,'Content-Type':'application/json',...(session?{Authorization:'Bearer '+session}:{})},body:JSON.stringify(data)})
     assert.equal(res.status,expected,route)

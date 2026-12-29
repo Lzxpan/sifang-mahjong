@@ -203,6 +203,7 @@ export async function mobile(req:IncomingMessage,res:ServerResponse){
       res.setHeader('Access-Control-Allow-Methods','POST,GET,OPTIONS')
     }
     if(req.method==='OPTIONS') return res.writeHead(204).end()
+    if(req.method==='GET' && route==='ready') return res.writeHead(204).end()
     if(req.method==='GET' && route==='history') {
       res.setHeader('Content-Type','text/html; charset=utf-8')
       return res.end(historyPage())
