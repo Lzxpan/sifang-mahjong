@@ -37,7 +37,7 @@
 
 網頁發布與多人伺服器更新分開進行。只改網頁時不需重啟伺服器。若變更牌局規則、通訊協定或伺服器程式，請先在本機測試，並在沒有進行中牌局時更新。
 
-1. 執行 `npm ci` 和 `npm run build:server`。只選取上述麻將專用容器，將 `server/build/sifang.cjs` 放在 `/workspace/sifang.cjs`，將 `server/boot.sh` 放在 `/workspace/.bd_boot.sh` 並賦予執行權限。
+1. 執行 `npm ci` 和 `npm run build:server`。先確認麻將專用容器內的資料庫備份可以還原，且沒有玩家連線或等待回桌。將 `server/build/sifang.cjs` 放在 `server/boot.sh` 指定的 `$base/next/sifang.cjs`，保留既有的 Node.js 24 和遊戲資料。將 `server/boot.sh` 以 LF 換行格式放在 `/workspace/.bd_boot.sh` 並賦予執行權限。啟動時由 `flock` 限制同一時間只執行一個服務。
 2. 喚醒時 BasicDeploy 會執行該啟動檔，監聽 `0.0.0.0:8080`。程式將短期回桌資料放在容器私有目錄 `/workspace/rooms`，房間結束或過期時刪除。這些檔案含有座位權杖及暗牌，不可放入網站或儲存庫。
 3. 確認 [健康檢查](https://cbc6r6ef.basicdeploy.com/health) 回傳 `{"ok":true,"game":"sifang-mahjong"}`。若更換網域，同步更新 `public/server.json` 和 `server/index.ts` 的前端來源設定。正式站的連線測試會進入公開配對，請在開放玩家連入前執行。
 

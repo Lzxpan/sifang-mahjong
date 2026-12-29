@@ -7,14 +7,16 @@ import { digest, dir, game, pointLog, requireValid, soloPaid } from './wallet'
 const day = 86_400_000
 const retention = 37 * day
 const db = new DatabaseSync(dir === ':memory:' ? dir : join(dir,game+'-history.sqlite'))
-db.exec(`PRAGMA journal_mode=WAL; PRAGMA busy_timeout=50;
+// 2026-12-30 Steve Peng。啟動時先等候歷程復原，避免首次開啟 WAL 立即失敗。對局期間仍只等 50 毫秒。
+db.exec(`PRAGMA busy_timeout=3000; PRAGMA journal_mode=WAL;
   CREATE TABLE IF NOT EXISTS events (
     id INTEGER PRIMARY KEY AUTOINCREMENT, owner TEXT NOT NULL, ref TEXT NOT NULL,
     phase TEXT, at INTEGER NOT NULL, mode TEXT NOT NULL, detail TEXT NOT NULL,
     UNIQUE(owner,ref,phase)
   );
   CREATE INDEX IF NOT EXISTS personal ON events(owner,id DESC);
-  CREATE INDEX IF NOT EXISTS expiry ON events(at);`)
+  CREATE INDEX IF NOT EXISTS expiry ON events(at);
+  PRAGMA busy_timeout=50;`)
 const insert=db.prepare('INSERT OR IGNORE INTO events(owner,ref,phase,at,mode,detail) VALUES(?,?,?,?,?,?)')
 const purge=db.prepare('DELETE FROM events WHERE id IN (SELECT id FROM events WHERE at<? ORDER BY at LIMIT 1000)')
 export function expireHistory(){
