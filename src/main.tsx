@@ -1,5 +1,6 @@
 import { useState, useEffect, useRef } from "react";
 import { createRoot } from "react-dom/client";
+import { useWorkshopPresence } from "./workshop";
 import {
   X,
   UsersRound,
@@ -91,6 +92,7 @@ function App() {
     setNotice,
     connecting,
   } = usePlay();
+  useWorkshopPresence(!inApp && !window.localFiles && !!g && g.stage !== "end");
   const chat=room ? <TableChat key={room.code} room={room} lines={lines} send={sendChat} moderate={moderate}/> : null
   const sec = useTimer(!g && room ? room.deadline : 0);
   const played = useRef("");
